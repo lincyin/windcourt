@@ -1,6 +1,6 @@
 # windcourt
 
-Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points. The current model is revision 17.
+Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points. The current model is revision 18.
 
 ## Controls
 

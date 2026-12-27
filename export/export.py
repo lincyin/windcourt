@@ -101,9 +101,9 @@ for o in sc.objects:
     scene_objs.append((o,c))
     part=o
     botanical=any(material_id(s.material).startswith('fern-') for s in o.material_slots)
-    featured=botanical
+    featured=botanical or mid.startswith('washer-')
     while part is not None:
-        if any(tag in part.name.lower() for tag in ('embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','magic keyboard','magic trackpad')):
+        if any(tag in part.name.lower() for tag in ('embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','my5','magic keyboard','magic trackpad')):
             featured=True;break
         part=part.parent
     if o.type=='CURVE':
@@ -468,7 +468,18 @@ def pattern(style):
         if style=='floor':
             assert src.size==(4096,4096)
             src=src.convert('RGB').resize(dim,Image.Resampling.LANCZOS)
-            return encode(np.asarray(src),95)
+            # Apply the same non-destructive linear tone as the floor shader.
+            floor=next(m for m in bpy.data.materials if material_id(m)=='floor')
+            gain=np.array(floor.get('Tone multiplier',[1.,1.,1.]),dtype=np.float32)
+            assert gain.shape==(3,) and np.all(gain>0)
+            # Albedo samples are sRGB. The LUT preserves the original UV atlas.
+            v=np.arange(256,dtype=np.float32)/255.
+            linear=np.where(v<=.04045,v/12.92,((v+.055)/1.055)**2.4)
+            adjusted=linear[:,None]*gain[None,:]
+            lut=np.rint(np.clip(np.where(adjusted<=.0031308,adjusted*12.92,
+                1.055*adjusted**(1/2.4)-.055)*255,0,255)).astype(np.uint8)
+            print('FLOOR tone',gain.tolist(),flush=True)
+            return encode(lut[np.asarray(src),np.arange(3)],95)
         src=src.convert('RGB').resize(dim,Image.Resampling.LANCZOS)
         src=np.asarray(src,dtype='float32')
         if style in ('land','bloom'):return encode(src,95)
