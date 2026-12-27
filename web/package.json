@@ -1,6 +1,6 @@
 {
   "name": "windcourt-3d",
-  "version": "15.0.0",
+  "version": "16.0.0",
   "description": "Private model and viewer",
   "scripts": {
     "build": "node build.mjs",

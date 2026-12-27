@@ -1,12 +1,17 @@
 """Export a clean, self-contained GLB from the source scene. Run with ./revbl.
-No document geometry, source textures, object labels, paths or Blender metadata
-are copied. Procedural patterns are baked into PNGs in memory.
+Only geometry and sanitized surface samples are encoded. No reference photos,
+project metadata, paths or source files are embedded.
 """
-import math, json, struct, time, zlib
+import sys, io, math, json, struct, time
+sys.dont_write_bytecode=True
 from pathlib import Path
 from collections import defaultdict,Counter
 import bpy
 import numpy as np
+import os
+if os.environ.get('BLENDER_PILLOW_PATH'):
+    sys.path.append(os.environ['BLENDER_PILLOW_PATH'])
+from PIL import Image
 
 start=time.monotonic()
 out=Path(__file__).resolve().with_name('home.glb')
@@ -44,60 +49,107 @@ print('MOTION',extra,flush=True)
 
 def material_id(m):
     return m.get('Finish ID','') if m else ''
+
+def soft_shell_uv(mesh):
+    # The source beanbag shell consists of rows of 448 radial samples plus
+    # pole vertices. Measure draped distances down the seat/back profile,
+    # then unwrap a continuous band around the crests and the four gussets.
+    # A separate planar inset on the seat avoids a polar singularity.
+    key='Upholstery'
+    if key in mesh.uv_layers:return
+    count=448
+    rows=(len(mesh.vertices)-2)//count
+    if count*rows+2!=len(mesh.vertices):return
+    xyz=np.empty((len(mesh.vertices),3),np.float32)
+    mesh.vertices.foreach_get('co',xyz.ravel())
+    shell=xyz[:-2].reshape(rows,count,3)
+    distance=np.linalg.norm(np.diff(shell,axis=0),axis=-1)
+    profile=np.vstack((np.zeros(count),np.cumsum(distance,axis=0)))
+    loop=np.empty(len(mesh.loops),np.int32)
+    mesh.loops.foreach_get('vertex_index',loop)
+    quads=(rows-1)*count*4
+    assert np.all(loop[:quads]<count*rows)
+    # Caps use local X/Y, while the high-curvature seam portion
+    # follows the length of the physical cloth instead of a projection.
+    dst=xyz[loop,:2].copy()
+    p=loop[:quads].reshape(-1,4)
+    which=np.arange(len(p))//count
+    mask=(which>=21)&(which<(rows-1)*.83)
+    theta=(p%count)/count
+    seam=np.ptp(theta,axis=1)>.5
+    theta[seam]=np.where(theta[seam]<.5,theta[seam]+1.,theta[seam])
+    depth=profile.ravel()[p]
+    band=np.stack((theta*3.24,depth),-1)
+    dst[:quads].reshape(-1,4,2)[mask]=band[mask]
+    assert np.isfinite(dst).all()
+    uv=mesh.uv_layers.new(name=key,do_init=False)
+    uv.data.foreach_set('uv',dst.ravel())
+    mesh.update()
+
 for o in sc.objects:
     if o.hide_render or o.type not in ('MESH','CURVE'):continue
     c=o.users_collection[0].name.split()[0]
     if not c.startswith(tuple(str(i)+'.' for i in range(1,13))):continue
     mid=material_id(o.active_material)
-    if mid in ('backdrop','print','toto-etch','fur00','fur01','fur02','fur03') or '滴孔' in o.name or '盘编' in o.name or '底面接缝' in o.name:continue
+    if mid in ('backdrop','print','toto-etch','fur00','fur01','fur02','fur03') or '底面接缝' in o.name:continue
+    if '泡棉软包' in o.name:soft_shell_uv(o.data)
     scene_objs.append((o,c))
+    part=o
+    featured=False
+    while part is not None:
+        if any(tag in part.name.lower() for tag in ('embody','studio display','studio-display','studio_display','studiodisplay')):
+            featured=True;break
+        part=part.parent
     if o.type=='CURVE':
-        o.data.resolution_u=min(o.data.resolution_u,3)
-        o.data.bevel_resolution=0
+        o.data.resolution_u=min(o.data.resolution_u,8 if featured else 5)
+        o.data.bevel_resolution=min(o.data.bevel_resolution,2 if featured else 1 if c in ('3.4','11.3','7.4','6.4','8.3') else 0)
+    n=len(o.data.vertices) if o.type=='MESH' else 0
+    profile=(mid in ('H3349 ST19','W1000','roman-white','corian-white','wood','oak','woodx','woody','porc','mirror-chrome','flush-white-25','tile') or c in ('3.4','7.4','8.3','11.3'))
     for mod in o.modifiers:
-        if mod.type in ('SUBSURF','WEIGHTED_NORMAL'):mod.show_viewport=False
+        if mod.type=='SUBSURF':
+            mod.show_viewport=n<=240 and (featured or c in ('9.4','3.4','10.3'))
+            mod.levels=min(1,mod.levels)
         if mod.type=='BEVEL':
-            mod.show_viewport=mod.width>=.006 and c not in ('2.1','4.3') and o.type=='MESH' and len(o.data.vertices)<256
-            if mod.show_viewport:mod.segments=min(3,mod.segments)
-        if mod.type=='SOLIDIFY' and o.type=='MESH' and len(o.data.vertices)>1000:mod.show_viewport=False
-    if o.type=='MESH':
-        n=len(o.data.vertices)
-        if n>60:
-            cap=130 if n<2500 else 640
-            if mid in ('boucle','blue','canvas','cotton','bedflax','tweed','tan','twill','linen','pillow','grey','char','cloth'):
-                cap=2000 if n>10000 else 420
-            if '泡棉软包' in o.name:cap=5000
-            if '长虹玻璃' in o.name:cap=2500
-            if '可丽耐' in o.name:cap=2300
-            if 'TOTO / finish' in o:
-                cap=1050 if any(txt in o.name for txt in ('斜切','手柄')) else 125
-            if c in ('4.3','8.5','10.2','9.3','9.5','5.8'):cap=64
-            if c=='6.6':cap=850 if n>5000 else 190
-            if c=='5.7' and mid in ('wood','woodx','woody'):cap=390 if n>5000 else 114
-            if mid=='njj-metal':cap=340
-            if c in ('3.2','3.3'):cap=500
-            if c.startswith('1.') or c in ('4.2','2.1','2.4','3.1','7.2','5.5','11.1'):cap=n
-            if n>cap*1.3:
-                dec=o.modifiers.new('reduce','DECIMATE')
-                dec.ratio=cap/n
-    if o.type=='CURVE':
-        n=sum(len(sp.points) for sp in o.data.splines)
-        if n>110 and c not in ('5.7','6.5'):
+            threshold=.00013 if featured else .00043 if profile else .0015
+            mod.show_viewport=(mod.width>=threshold and c not in ('2.1','4.3') and n<=384)
+            if mod.show_viewport:
+                mod.segments=min(4 if featured or mod.width>.006 else 2 if profile else 1,mod.segments)
+        if mod.type=='SOLIDIFY' and n>1300:mod.show_viewport=False
+    if n>80:
+        cap=720 if n<4000 else 2250
+        if mid in ('boucle','blue','canvas','cotton','bedflax','tweed','tan','twill','linen','pillow','grey','char','cloth'):
+            cap=8400 if n>10000 else 1850
+        if '泡棉软包' in o.name:cap=20200
+        if '长虹玻璃' in o.name:cap=8200
+        if '可丽耐' in o.name:cap=9400
+        if 'TOTO / finish' in o:cap=1850 if any(txt in o.name for txt in ('斜切','手柄')) else 370
+        if c in ('4.3','8.5','10.2','9.5','5.8'):cap=174
+        if c=='6.6':cap=4800 if n>5000 else 880
+        if c=='5.7' and mid in ('wood','woodx','woody'):cap=1380 if n>5000 else 540
+        if c in ('9.3','9.4') and not featured:cap=780
+        if mid=='njj-metal':cap=1290
+        if c in ('3.2','3.3'):cap=1200
+        if c.startswith('1.') or c in ('4.2','2.1','2.4','3.1','7.2','5.5','11.1'):cap=n
+        if featured:cap=min(n,7600 if n>16000 else n)
+        if mid=='studio-wallpaper':cap=n
+        if '盘编' in o.name:cap=14500
+        if '滴孔' in o.name:cap=4000
+        if n>cap*1.22:
             dec=o.modifiers.new('reduce','DECIMATE')
-            dec.ratio=max(.12,min(1,72/n))
+            dec.ratio=cap/n
 vl.update()
 deps=bpy.context.evaluated_depsgraph_get()
 print('READY',len(scene_objs),time.monotonic()-start,flush=True)
 
-# All color values are linear except PNG data. Consolidate opaque colors using
+# All color values are linear except JPEG texture data. Consolidate opaque colors using
 # vertex RGB within a small number of finish/reflectance classes.
 finishes={
     'Matte':(.77,0,1),'Satin':(.41,0,1),'Gloss':(.19,.06,1),
-    'Alloy':(.33,.62,1),'Chrome':(.14,.89,1),'Mirror':(.07,.85,1),
-    'Oak':(.44,0,1),'Floor':(.58,0,1),'Travertine':(.42,0,1),
+    'Alloy':(.33,.62,1),'Chrome':(.135,.91,1),'Polished':(.049,.97,1),'Brushed':(.28,.86,1),'Mirror':(.07,.85,1),
+    'Board':(.44,0,1),'Oak':(.43,0,1),'Table':(.43,0,1),'Floor':(.58,0,1),'Travertine':(.42,0,1),
     'Window':(.12,.05,.12),'SatinGlass':(.63,0,.72),'FlutedGlass':(.19,.04,.34),
     'Glass':(.16,.04,.31),'Shade':(.79,0,.66),'Light':(.42,0,1),
-    'Textile':(.79,0,1),'Canvas':(.72,0,1),'Display':(.48,0,1)}
+    'Textile':(.79,0,1),'Wool':(.81,0,1),'Loop':(.84,0,1),'Velvet':(.74,0,1),'Fur':(.91,0,1),'Canvas':(.72,0,1),'Display':(.48,0,1)}
 kind={
     'glass':'Window','showglass':'FlutedGlass','acid':'SatinGlass','cornerfrost':'SatinGlass',
     'crystal':'Glass','water':'Glass','greyglass':'Glass','sheer':'Shade',
@@ -106,7 +158,18 @@ kind={
 kind.update(dict.fromkeys(('strip','task','bulb','even','loggia-3500','coves14'),'Light'))
 kind.update(dict.fromkeys(('wood','woodx','woody','honey','honeyY','walnut','pale','H3349 ST19','oak'),'Oak'))
 kind.update(dict.fromkeys(('boucle','blue','canvas','cotton','bedflax','tweed','tan','twill','linen','pillow','grey','char','cloth','rug','basket','twill2'),'Textile'))
-texnames={'Textile':'fabric','Oak':'wood','Floor':'wood','Travertine':'stone','Display':'land','Canvas':'bloom','FlutedGlass':'rib'}
+finishes['Desktop']=(.53,0,1)
+kind['studio-wallpaper']='Desktop'
+kind['mirror-chrome']='Polished'
+kind.update(dict.fromkeys(('nickel08','gunmetal','steel','brass','bronze','njj-metal'),'Brushed'))
+kind.update({'H3349 ST19':'Board','oak':'Table','twill':'Wool','tweed':'Wool','check':'Wool',
+    'blue':'Velvet','boucle':'Loop','rug':'Loop','catlight':'Fur','catfur':'Fur','catdark':'Fur'})
+texnames={'Textile':'fabric','Loop':'loop','Velvet':'velvet','Fur':'fur','Wool':'wool','Oak':'wood','Table':'table','Board':'board','Floor':'floor','Travertine':'stone','Display':'land','Canvas':'bloom','FlutedGlass':'rib'}
+finishes.update({'ApplianceGlass':(.15,.025,1.),'ApplianceEnamel':(.28,.055,1.),'Controls':(.35,.08,1.),
+    'Stainless':(.307,.975,1.),'Aluminium':(.31,.83,1.),'BlackGlass':(.175,.06,1.),'Optics':(.075,.52,1.),'Ports':(.41,.14,1.)})
+kind.update({'k16-white-glass':'ApplianceGlass','k16-white-enamel':'ApplianceEnamel','k16-appliance-controls':'Controls',
+    'k16-brushed-sink':'Stainless','display-aluminium':'Aluminium','display-border':'BlackGlass','display-optics':'Optics','display-i-o':'Ports'})
+texnames['Stainless']='hairline'
 palette={}
 def surface(m):
     if m in palette:return palette[m]
@@ -117,8 +180,12 @@ def surface(m):
     else:co=[.84,.89,.89];r=.5;metal=0.
     f=kind.get(mid,'Chrome' if metal>.77 else 'Alloy' if metal>.22 else 'Matte' if r>.55 else 'Gloss' if r<.28 else 'Satin')
     if mid in ('catfur','catdark','catlight'):co=[.84,.82,.78]
-    if mid=='floor':co=[.58,.414,.272]
-    if mid=='H3349 ST19':co=[.78,.58,.395]
+    if mid=='floor':co=[.70,.51,.342]
+    if mid=='H3349 ST19':co=[1.,1.,1.]
+    if f=='Travertine':co=[.985,.93,.85]
+    if f=='Oak':co=(np.asarray(co)*1.23).clip(0,1)
+    if f=='Table':co=[.79,.58,.37]
+    if f in ('Textile','Wool','Velvet','Loop','Fur'):co=(np.asarray(co)*1.23).clip(0,1)
     if f in ('Display','Canvas'):co=[1,1,1]
     palette[m]=(mid,f,np.array(co))
     return palette[m]
@@ -165,35 +232,67 @@ for ix,(obj,c) in enumerate(scene_objs):
             idx=face.ravel()
             p=coords[idx];n=norm[idx]
             arr=np.empty((len(idx),11 if f in texnames else 9),np.float32)
+            # Keep display surfaces separate after mobile 16-bit quantization.
+            # Original gaps between artwork / backing are just 0.10–0.17 mm.
+            if f in ('Display','Canvas'):p=p+n*.00063
+            if f=='Desktop':p=p+n*.00036
+            if f=='Ports' and '部冲孔' in obj.name:p=p+n*.00041
             arr[:,:3]=np.round(p-origins.get(group,0.),5)
             arr[:,3:6]=np.rint(n*480)/480
             arr[:,6:9]=np.clip(col,0,1)
+            if mid=='blue' and 'Velour nap' in me.attributes:
+                nap=me.attributes['Velour nap']
+                assert nap.domain=='POINT'
+                points=get(me.loops,'vertex_index',1,np.int32).ravel()[idx]
+                arr[:,6:9]*=np.clip(1.+2.3*(get(nap.data,'value',1)[points]-.52),.82,1.18)
+            if f=='Desktop':
+                source=me.color_attributes.get('Desktop')
+                assert source and source.domain=='POINT' and source.data_type=='FLOAT_COLOR'
+                color=get(source.data,'color',4)
+                point_ids=get(me.loops,'vertex_index',1,np.int32).ravel()[idx]
+                assert len(color)==321*181 and len(idx)==320*180*6
+                arr[:,6:9]=np.clip(color[point_ids,:3],0.,1.)
+                print('DESKTOP',len(color),'points',len(idx)//3,'triangles',flush=True)
             if mid=='gap' and c=='2.1':arr[:,6:9]=[.38,.275,.18]
             if mid=='floor':arr[:,6:9]*=.905+.155*((ix*37)%97)/96
             if f in texnames:
                 x,y,z=p.T;dx,dy,dz=hi-lo
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
-                if f=='Floor':
-                    u,v=(z/.8+ix*.307,x/2.1+ix*.121) if dx>dz else (x/.8+ix*.307,z/2.1+ix*.121)
-                elif f=='Oak':
-                    u,v=hor/1.15,np.where(np.abs(n[:,1])>.65,z,y)/2.7
-                    if mid in ('woodx','oak','honeyY') or dy<min(dx,dz):u,v=(y+z)/1.15,x/2.7
-                    elif mid=='woody':u,v=(x+y)/1.15,z/2.7
-                elif f=='Travertine':u,v=hor/2.1,np.where(np.abs(n[:,1])>.65,z,y)/1.2
-                elif f=='Textile':u,v=(x+.39*y-.59*z)/.42,(y+.73*z-.04*x)/.42
-                elif f=='FlutedGlass':u,v=hor/.016,y/2
+                layer={'Floor':'Oak figure','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
+                if layer and layer in me.uv_layers:
+                    uv=get(me.uv_layers[layer].data,'uv',2)[idx]
+                    u,v=uv[:,0],1.-uv[:,1]
+                elif f=='Floor':u,v=z/.8,x/2.1
+                elif f in ('Oak','Table','Board'):u,v=hor/1.3,np.where(np.abs(n[:,1])>.65,z,y)/2.8
+                elif f=='Travertine':u,v=hor/2.72,np.where(np.abs(n[:,1])>.65,z,y)/1.12
+                elif f=='Stainless':
+                    fn=np.mean(n.reshape(-1,3,3),axis=1)
+                    major=np.repeat(np.argmax(np.abs(fn),axis=1),3)
+                    u=np.where(major==0,z,x)/.32
+                    v=np.where(major==1,z,y)/.26
+                elif f in ('Textile','Loop','Velvet','Fur','Wool'):
+                    scale={'Loop':.29,'Textile':.33,'Velvet':.34,'Wool':.49,'Fur':.103}[f]
+                    if 'Upholstery' in me.uv_layers:
+                        u,v=get(me.uv_layers['Upholstery'].data,'uv',2)[idx].T/scale
+                    elif 'UV' in me.uv_layers and mid in ('cotton','twill','tan','bedflax','tweed','grey','linen'):
+                        u,v=get(me.uv_layers['UV'].data,'uv',2)[idx].T*(.62/scale)
+                    else:
+                        u,v=(x+.30*y-.61*z)/scale,(y+.94*z+.23*x)/scale
+                elif f=='FlutedGlass':u,v=hor/.012,y/2
                 else:
-                    u=(x-lo[0])/dx if dx>dz else (z-lo[2])/dz
-                    v=(hi[1]-y)/max(.0001,dy)
+                    assert f in ('Display','Canvas')
+                    source=get(me.uv_layers.active.data,'uv',2)[idx]
+                    uv=(source-source.min(0))/np.ptp(source,axis=0)
+                    u,v=uv[:,0],1.-uv[:,1]
                 # Wrap whole meshes by full mirrored periods. Retain continuous UVs
                 # and exactly represent all samples on a binary sub-texel grid.
-                step=1024 if f in ('Oak','Floor','Travertine') else 512
+                step=8192
                 arr[:,9]=np.rint((u-2*math.floor(u.min()*.5))*step)/step
                 arr[:,10]=np.rint((v-2*math.floor(v.min()*.5))*step)/step
             groups[group][f].append(arr);stats[c]+=len(idx)//3
     finally:e.to_mesh_clear()
 # In the full model the foyer cabinet runs tight to the false ceiling.
-# An thin cut face closes its top in the overhead web view. Do not
+# A thin cut face closes its top in the overhead web view. Do not
 # seal the adjacent walk-in storage or either walk-in dressing aisle.
 deck=np.zeros((6,9),np.float32)
 deck[:,:3]=[[-.937,2.709,-4.79],[-.937,2.709,-3.773],[-.623,2.709,-3.773],
@@ -208,69 +307,87 @@ if '15' in str(sc.get('Revision','')):
     print('BASIN MIXERS',len(taps),'components',flush=True)
 print('TRIS',sum(stats.values()),stats.most_common(15),time.monotonic()-start,flush=True)
 
-def pattern(style):
-    """Seam-safe, mirrored small surface samples. All texture data is synthetic."""
-    rng=np.random.default_rng(540)
-    w,h=(512,512) if style in ('wood','stone') else (256,256) if style=='fabric' else (32,4) if style=='rib' else (256,192)
-    y,x=np.mgrid[:h,:w]/np.array([[[h]],[[w]]])
-    def noise(nx,ny,u=x,v=y):
-        a=rng.uniform(-1,1,(ny,nx))
-        xx=u*nx;yy=v*ny
-        x1=np.floor(xx).astype(int);y1=np.floor(yy).astype(int)
-        tx=xx-x1;ty=yy-y1
-        return ((1-tx)*a[y1%ny,x1%nx]+tx*a[y1%ny,(x1+1)%nx])*(1-ty)+((1-tx)*a[(y1+1)%ny,x1%nx]+tx*a[(y1+1)%ny,(x1+1)%nx])*ty
-    if style=='wood':
-        u=x+.014*noise(4,3)+.006*np.sin(11*y+5*x)+.003*noise(10,6)
-        z=237+8*noise(13,3,u)+9*noise(60,6,u)+10*noise(231,9,u)+7*noise(458,27,u)+5*noise(w,h)
-        data=z[:,:,None]*np.array([1.005,1,.995])
-    elif style=='fabric':
-        z=242+6*np.sin(x*math.pi*128)*np.cos(y*math.pi*128)+9*noise(155,157)+11*noise(w,h)
-        data=z[:,:,None]*np.array([1.,1.,1.])
-    elif style=='stone':
-        v=y+.018*noise(3,9)+.009*noise(8,19)
-        z=246+5*noise(5,33,x,v)+6*noise(17,159,x,v)+4*noise(w,h)-np.maximum(0,noise(138,205,x,v)-.50)*57
-        data=z[:,:,None]*np.array([1.,1.,1.])
-    elif style=='rib':
-        data=(205+48*np.cos(x*math.pi))[:,:,None]*np.array([.96,1,1])
-    elif style=='land':
-        # Impressionistic swathes of wheat, blue-grey distant hills and
-        # a cypress. Synthesized from fields, no source artwork or images.
-        cloud=noise(7,4);flow=y+.025*np.sin(16*x+9*y)+.021*cloud
-        brush=noise(83,110,x,flow);haze=noise(18,30,x,flow)
-        edge=brush*.021+haze*.015
-        data=np.clip(.1+1.05*y+cloud*.18+haze*.22,0,1)[:,:,None]
-        data=np.array([127,165,181])*(1.-data)+np.array([237,230,207])*data
-        def paint(mask,col):
-            data[mask]=np.asarray(col)
-        paint(y>.56+.05*np.sin(15*x+1.)+.034*np.sin(28*x)+edge,[118,151,162])
-        paint(y>.62+.042*np.sin(13*x+2.)+.017*np.sin(31*x)+edge,[95,128,127])
-        paint(y>.65+.058*np.sin(8*x)+edge,[165,170,108])
-        paint(y>.71+.032*np.sin(12*x)+edge,[97,122,76])
-        for xx,yy,ww,hh in ((.79,.69,.11,.08),(.91,.675,.072,.087),(.54,.64,.039,.064),(.36,.667,.092,.073),(.2,.595,.065,.249),(.12,.407,.054,.435),(.066,.597,.045,.225)):
-            shade=[47,79,59] if xx<.25 else [116,139,87]
-            paint(((x-xx)/(ww*(y+.51-.14*np.sin(8*y))))**2+((y-yy)/hh)**2<1+brush*.38+haze*.16,shade)
-        paint(y>.79-.038*np.sin(14*x+1.)+edge,[205,178,111])
-        paint(y>.81+.09*x+edge,[222,192,103])
-        data=data+(brush*22+noise(213,155)*12+haze*10)[:,:,None]
-    elif style=='bloom':
-        a=noise(12,8)
-        data=np.where((a+y*.5>.27)[:,:,None],[150,169,128],[186,198,181])
-        for _ in range(34):
-            u,v=rng.random(2)
-            x1=x-u;y1=(y-v)*1.28
-            w1=rng.uniform(.019,.055)
-            dist=np.hypot(x1,y1)
-            petals=dist/w1+.25*np.sin(np.arctan2(x1,y1)*9)+.10*noise(76,66)
-            data[petals<1.]=[241,232,202] if u>.28 else [209,213,224]
-            data[dist<w1*.275]=[215,176,102]
-        data=data+(a*15+noise(126,91)*17)[:,:,None]
-    def chunk(t,d):
-        return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
-    px=np.uint8(np.clip(data,0,255))
-    raw=b''.join(b'\0'+row.tobytes() for row in px)
-    return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',w,h,8,2,0,0,0))+
-            chunk(b'IDAT',zlib.compress(raw,5))+chunk(b'IEND',b''))
+# Only encode approved surface pixels, never source JPG/PNG chunks or metadata.
+# The landscape artwork is an inset UV region of a packed reference. Its
+# material UVs map to a fixed 1146 x 644 region, away from frame and walls.
+assets={
+ 'land':('Ref-762.jpg',(1146,644)),
+ 'bloom':('Garden-07.png',(1024,1536)),
+ 'board':('EGGER-H3349-ST19.jpg',(1024,2048)),
+ 'wood':('oak_veneer_02_diff_4k.jpg',(1024,1024)),
+ 'table':('white_oak_veneer_diff_2k.jpg',(1024,1024)),
+ 'floor':('oak_figure.png',(2048,1388)),
+ 'wool':('poly_wool_herringbone_diff_2k.jpg',(768,768)),
+ 'stone':('vein_cut.png',(2048,1024)),
+}
+relief={}
+def encode(px,quality=92):
+    raw=io.BytesIO()
+    image=Image.fromarray(np.uint8(np.clip(px,0,255)))
+    image.save(raw,format='JPEG',quality=quality,subsampling=0)
+    return raw.getvalue()
 
+def normalmap(key,h,amp):
+    dim=1024 if key=='stone' else 768
+    size=np.array(h.shape[::-1])
+    if max(size)>dim:
+        h=np.asarray(Image.fromarray(h.astype('float32')).resize(tuple((size*dim/max(size)).astype(int)),Image.Resampling.LANCZOS))
+    ny,nx=np.gradient(h.astype('float32'))
+    raw=np.stack((-nx*amp,ny*amp,np.ones_like(nx)),axis=-1)
+    raw/=np.linalg.norm(raw,axis=-1,keepdims=True)
+    relief[key]=encode((raw+1)*127.5,90)
+
+def pattern(style):
+    if style in assets:
+        filename,dim=assets[style]
+        src=Image.open(io.BytesIO(bpy.data.images[filename].packed_file.data))
+        if style=='land':
+            assert src.size==(6900,2888)
+            src=src.crop((2973,1123,4116,1766))
+        src=src.convert('RGB').resize(dim,Image.Resampling.LANCZOS)
+        src=np.asarray(src,dtype='float32')
+        if style in ('land','bloom'):return encode(src,95)
+        lum=src@np.array([.26,.62,.12],dtype='float32')
+        if style=='stone':
+            veins=src[:,:,0]/255
+            pores=src[:,:,1]/255
+            factor=np.clip(.301+1.286*(veins-.08),.3,1.43)*np.clip(.22+1.835*(pores-.21),.22,1)
+            shade=237*np.power(factor,.425)
+            normalmap(style,(pores-.6)*185,.016)
+        elif style=='board':
+            normalmap(style,lum,.011)
+            return encode(src+(lum-lum.mean())[:,:,None]*.51,94)
+        else:
+            gain={'floor':.63,'wood':1.26,'table':1.32,'wool':1.58}[style]
+            shade=231+(lum-lum.mean())*gain
+            if style in ('floor','wool'):normalmap(style,lum,.005 if style=='floor' else .016)
+    else:
+        rng=np.random.default_rng(545)
+        dim=640 if style!='rib' else 64
+        y,x=np.mgrid[:dim,:dim].astype('float32')
+        def field(cols,rows):
+            grid=rng.normal(size=(rows,cols)).astype('float32')
+            return np.asarray(Image.fromarray(grid).resize((dim,dim),Image.Resampling.BICUBIC))
+        noise=field(dim,dim)
+        if style=='rib':shade=211+42*np.cos(x*math.pi/dim)
+        elif style=='hairline':
+            shade=246+5*field(7,570)+2.4*field(16,352)+1.8*noise
+            normalmap(style,shade,.013)
+        elif style=='fabric':
+            warp=np.cos(x*math.pi*.53+.22*field(52,51))*np.cos(y*math.pi*.47+.19*field(55,56))
+            shade=228+12*warp+10*noise+7*field(97,104)+3*field(18,22)
+            normalmap(style,shade,.017)
+        elif style=='loop':
+            loops=field(131,129)
+            shade=222+12*field(69,71)+12*noise+13*loops+5*field(25,23)
+            normalmap(style,shade,.015)
+        elif style=='velvet':
+            shade=230+noise*11+field(9,9)*5+field(40,40)*6+field(137,151)*9
+            normalmap(style,shade,.012)
+        elif style=='fur':
+            shade=226+12*field(317,44)+8*noise+7*field(89,29)
+        else:raise ValueError(style)
+    return encode(np.repeat(shade[:,:,None],3,axis=2),94)
 buf=bytearray()
 doc=dict(asset={'version':'2.0'},buffers=[{}],bufferViews=[],accessors=[],nodes=[],meshes=[],materials=[],
          images=[],textures=[],samplers=[dict(wrapS=33648,wrapT=33648,magFilter=9729,minFilter=9987)],
@@ -292,14 +409,14 @@ def acc(a,dtype,dim,positions=False):
     assert np.isfinite(a).all()
     obj=dict(bufferView=store(a.tobytes(),34963 if dim==1 else 34962),componentType=dtype,count=len(a),type='SCALAR' if dim==1 else f'VEC{dim}')
     if positions:obj.update(min=a.min(0).tolist(),max=a.max(0).tolist())
-    if dtype==5121:obj['normalized']=True
+    if dtype==5121 or (dtype==5123 and dim>1):obj['normalized']=True
     return push('accessors',obj)
 
 from mathutils.bvhtree import BVHTree
 
 def detail_surface(rows,g,f):
     # Broad flat geometry needs a few more samples to retain contact shadows.
-    if g in controls or f not in ('Matte','Satin','Oak','Floor','Travertine'):return rows
+    if g in controls or f not in ('Matte','Satin','Oak','Board','Table','Floor','Travertine'):return rows
     tris=rows.reshape(-1,3,rows.shape[1])
     p=tris[:,:,:3]
     a2=np.linalg.norm(np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]),axis=1)
@@ -314,7 +431,7 @@ def detail_surface(rows,g,f):
         e=more[:,:,:3]-np.roll(more[:,:,:3],-1,axis=1)
         lensq=np.sum(e*e,axis=-1)
         a2=np.linalg.norm(np.cross(e[:,0,:],e[:,1,:]),axis=1)
-        limit=.20 if f=='Floor' else .365 if g in ('Roof','Shell') else .32
+        limit=.17 if f=='Floor' else .29 if g in ('Roof','Shell') else .245
         keep=(lensq.max(1)<limit**2)
         if g not in ('Roof','Shell'):keep|=a2<(.012 if f=='Floor' else .025)
         else:keep|=(a2<.0008)
@@ -338,7 +455,7 @@ def shadow_volume():
     v=np.concatenate(opaque).reshape(-1,3,3)
     area2=np.linalg.norm(np.cross(v[:,1]-v[:,0],v[:,2]-v[:,0]),axis=1)
     # Retain large surfaces, clothing and furniture. Ignore seams, hardware and glazing.
-    v=v[area2>.00048].reshape(-1,3)
+    v=v[area2>.00039].reshape(-1,3)
     print('Ambient BVH',len(v)//3,flush=True)
     return BVHTree.FromPolygons(v.tolist(),np.arange(len(v)).reshape(-1,3).tolist(),all_triangles=True)
 
@@ -353,9 +470,9 @@ def directions(n):
     return {(axis,s):np.roll(vectors*s,axis+1,axis=1).tolist() for axis in range(3) for s in (-1,1)}
 
 volume=shadow_volume()
-rays=directions(22)
+rays=directions(26)
 def ambient(v,g,f,faces):
-    if g in controls or f not in ('Matte','Satin','Oak','Floor','Travertine','Textile'):return
+    if g in controls or f not in ('Matte','Satin','Oak','Board','Table','Floor','Travertine','Textile','Loop','Velvet','Wool'):return
     norm=v[:,3:6]
     # Only axial or nearly axial faces. For curved fabric use geometric self shading.
     axis=np.argmax(np.abs(norm),axis=1)
@@ -372,7 +489,7 @@ def ambient(v,g,f,faces):
     _,select,inverse=np.unique(key.view('V16').ravel(),return_index=True,return_inverse=True)
     factors=np.ones(len(select))
     cast=volume.ray_cast
-    radius=.56
+    radius=.64
     ids2=ids[select]
     origin=v[ids2,:3]+norm[ids2]*.011
     for j,(o,k) in enumerate(zip(origin.tolist(),frame[select].tolist())):
@@ -381,11 +498,11 @@ def ambient(v,g,f,faces):
             d=cast(o,direction,radius)[3]
             if d is not None:
                 occlusion+=(1.-d/radius)**1.6
-        factors[j]=1.-.63*occlusion/22.
+        factors[j]=1.-.70*occlusion/26.
     occlusion=factors[inverse.ravel()]
     # Low-pass the vertex samples along each planar surface. The mesh uses
     # split normals at actual corners so no shading leaks through a wall.
-    if f!='Textile':
+    if len(ids):
         values=np.ones(len(v))
         values[ids]=occlusion
         src=faces.ravel()
@@ -399,8 +516,8 @@ def ambient(v,g,f,faces):
             values=(values*1.85+neighbors)/(links+1.85)
         occlusion=values[ids]
     if g=='Roof':occlusion=.42+.58*occlusion
-    if g=='Shell':occlusion=.17+.83*occlusion
-    if f=='Textile':occlusion=.76+.24*occlusion
+    if g=='Shell':occlusion=.095+.905*occlusion
+    if f in ('Textile','Loop','Velvet','Wool'):occlusion=.59+.41*occlusion
     # Shadows from soft reflected daylight, with a little warm bounce.
     v[ids,6:9]*=1.-(1.-occlusion[:,None])*np.array([.96,1.,1.035])
 
@@ -412,10 +529,14 @@ def matidx(f):
     if f in texnames:
         key=texnames[f]
         if key not in texture:
-            img=push('images',dict(bufferView=store(pattern(key)),mimeType='image/png'))
+            img=push('images',dict(bufferView=store(pattern(key)),mimeType='image/jpeg'))
             texture[key]=push('textures',dict(sampler=0,source=img))
         pbr['baseColorTexture']={'index':texture[key]}
     m=dict(name=f,pbrMetallicRoughness=pbr,doubleSided=True)
+    if f in ('Board','Floor','Travertine','Textile','Loop','Velvet','Wool','Stainless'):
+        key=texnames[f]; roughness=relief[key]
+        img=push('images',dict(bufferView=store(roughness),mimeType='image/jpeg'))
+        m['normalTexture']=dict(index=push('textures',dict(sampler=0,source=img)),scale=1.)
     if alpha<1:m['alphaMode']='BLEND'
     if f=='Light':m['emissiveFactor']=[1.,.8,.52]
     materials[f]=push('materials',m)
@@ -444,9 +565,12 @@ for g,mats in sorted(groups.items()):
         norm[lens<1e-6]=[0,1,0]
         norm/=np.linalg.norm(norm,axis=1,keepdims=True)
         ambient(v,g,f,faces)
-        color=np.full((len(v),4),255,np.uint8)
-        color[:,:3]=np.rint(255*v[:,6:9])
-        attrs=dict(POSITION=acc(v[:,:3],5126,3,True),NORMAL=acc(norm,5126,3),COLOR_0=acc(color,5121,4))
+        if f=='Desktop':
+            assert len(v)==321*181 and len(faces)==320*180*2
+        peak=65535 if f=='Desktop' else 255
+        color=np.full((len(v),4),peak,np.uint16 if f=='Desktop' else np.uint8)
+        color[:,:3]=np.rint(peak*np.clip(v[:,6:9],0,1))
+        attrs=dict(POSITION=acc(v[:,:3],5126,3,True),NORMAL=acc(norm,5126,3),COLOR_0=acc(color,5123 if f=='Desktop' else 5121,4))
         if f in texnames:attrs['TEXCOORD_0']=acc(v[:,9:],5126,2)
         prim=dict(attributes=attrs,material=matidx(f),indices=acc(faces.ravel(),5123 if len(v)<=65535 else 5125,1))
         node=dict(mesh=push('meshes',dict(primitives=[prim])))

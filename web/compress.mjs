@@ -8,7 +8,7 @@ const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'
 const doc=await io.read(process.argv[2]||'../export/home.glb')
 const top=d=>d.getRoot().listScenes()[0].listChildren().map(n=>[n.getName(),n.getTranslation(),n.getExtras(),n.listChildren().length])
 console.log('before',top(doc))
-await doc.transform(meshopt({encoder:MeshoptEncoder,level:'high',quantizePosition:16,quantizeTexcoord:14,quantizationVolume:'scene'}))
+await doc.transform(meshopt({encoder:MeshoptEncoder,level:'medium',quantizePosition:16,quantizeNormal:14,quantizeTexcoord:16,quantizeColor:12,quantizationVolume:'scene'}))
 const buf=await io.writeBinary(doc)
 const back=await io.readBinary(buf)
 console.log('after',top(back))

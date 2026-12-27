@@ -1,3 +1,4 @@
+import {makeMirrors} from './mirrors.js'
 import {ambient} from './light.js'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -8,7 +9,13 @@ import {createNav} from './nav.js'
 const $=s=>document.querySelector(s), canvas=$('canvas'), state=$('#state'), help=$('#help'), chooser=$('#choose'), list=$('#rooms')
 const V=T.Vector3, clamp=T.MathUtils.clamp, PI=Math.PI
 const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches, touch=matchMedia('(pointer:coarse)').matches
-const b64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+const b64=s=>{
+ const encoded=s.replaceAll('-','+').replaceAll('_','/')
+ if(Uint8Array.fromBase64)return Uint8Array.fromBase64(encoded)
+ const t=atob(encoded),arr=new Uint8Array(t.length)
+ for(let i=0;i<t.length;i++)arr[i]=t.charCodeAt(i)
+ return arr
+}
 async function open(){
  let k
  if(SITE){
@@ -40,14 +47,14 @@ function viewer(model,{rooms,nav}){
  const draw=ambient(gl,touch);const light=new T.HemisphereLight(0xfffaff,0xffe3c5,1.15),sun=new T.DirectionalLight(0xfff1da,1.95)
  sun.position.set(3.5,13,-2.5)
  sun.castShadow=true
- const size=touch?1024:2048
+ const size=Math.min(gl.capabilities.maxTextureSize,touch?2048:4096)
  sun.shadow.mapSize.set(size,size)
  Object.assign(sun.shadow.camera,{left:-9,right:9,bottom:-9,top:9,near:.5,far:30})
- sun.shadow.normalBias=.009;sun.shadow.bias=-.00022;sun.shadow.radius=3.25
+ sun.shadow.normalBias=.004;sun.shadow.bias=-.000075;sun.shadow.radius=touch?3.6:7.2
  gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFShadowMap;gl.shadowMap.autoUpdate=false
  gl.toneMapping=T.ACESFilmicToneMapping;gl.toneMappingExposure=.99
  const env=new RoomEnvironment(), gen=new T.PMREMGenerator(gl)
- scene.environment=gen.fromScene(env,.025, .1, 100,{size:128}).texture
+ scene.environment=gen.fromScene(env,.025, .1, 100,{size:touch?128:256}).texture
  gen.dispose();env.dispose()
  scene.environmentIntensity=.38
  scene.add(model,light,sun)
@@ -55,9 +62,12 @@ function viewer(model,{rooms,nav}){
  const group=n=>model.getObjectByName(n),roof=group('Roof'),upper=group('Upper')
  const gates=model.children.filter(g=>g.userData.openAngle||g.userData.slide).map(g=>({g,from:g.position.clone(),u:0,to:0,box:new T.Box3()}))
  const center=new T.Box3().setFromObject(model).getCenter(new V())
- const ortho=new T.OrthographicCamera(-9,9,9,-9,.04,100),eye=new T.PerspectiveCamera(68,1,.022,55),controls=new OrbitControls(ortho,canvas)
+ const orbit=new T.PerspectiveCamera(41,1,.12,145)
+ const ortho=new T.OrthographicCamera(-9,9,9,-9,.04,100)
+ const eye=new T.PerspectiveCamera(50,1,.04,40),eyeHeight=1.58
+ const controls=new OrbitControls(orbit,canvas)
  const ray=new T.Raycaster(),dots=[]
- let camera=ortho,walk=false,flat=false,dirty=false,pristine=true,room=1,yaw=0,pitch=0,fov=68,prev=0,helpTimer
+ let camera=orbit,walk=false,flat=false,dirty=false,pristine=true,room=1,yaw=0,pitch=0,prev=0,helpTimer
  let destination=null
  const pointers=new Map(),keys=new Set()
  const meshToGate=new Map()
@@ -68,12 +78,11 @@ function viewer(model,{rooms,nav}){
  model.traverse(o=>{
    if(!o.isMesh)return
    const m=o.material
-   if(m.map)m.map.anisotropy=4
-   if(m.name==='Display'){o.position.z+=.0014; o.updateMatrixWorld(true)}
-   if(m.name==='Canvas'){o.position.x+=.0007; o.updateMatrixWorld(true)}
+   for(const map of [m.map,m.normalMap])if(map)map.anisotropy=Math.min(gl.capabilities.getMaxAnisotropy(),16)
    if(m.transparent){m.depthWrite=false;m.forceSinglePass=true}
    o.castShadow=!m.transparent&&o.parent!==roof&&o.parent!==upper
    o.receiveShadow=!m.transparent
+   if(m.name==='Desktop')o.material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(1.23,1.23,1.23)})
    if(m.name==='Light')m.emissiveIntensity=2.1
    if(o.parent!==roof&&o.parent!==upper){
      // Project a sparse set of points to fit the actual building instead of its bounding box.
@@ -81,11 +90,12 @@ function viewer(model,{rooms,nav}){
      for(let i=0;i<pos.count;i+=Math.max(1,Math.floor(pos.count/1100)))dots.push(new V().fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld))
    }
  })
+ const reflect=makeMirrors(gl,scene,model,touch)
  const floorShadow=new T.Mesh(new T.PlaneGeometry(100,100),new T.ShadowMaterial({color:0x75604b,opacity:.075}))
  floorShadow.rotation.x=-PI/2;floorShadow.position.y=new T.Box3().setFromObject(model).min.y-.025
  floorShadow.receiveShadow=true;scene.add(floorShadow)
  const pale=new T.Color(1.82,1.73,1.57),bright=new T.Color(3.45,3.38,3.1)
- controls.minPolarAngle=.0001;controls.maxPolarAngle=PI*.473
+ controls.minDistance=1.5;controls.maxDistance=66;controls.minPolarAngle=.0001;controls.maxPolarAngle=PI*.473
  controls.minZoom=.45;controls.maxZoom=12;controls.zoomToCursor=true
  controls.zoomSpeed=1.16;controls.rotateSpeed=.72;controls.panSpeed=.95
  controls.screenSpacePanning=true
@@ -121,7 +131,8 @@ function viewer(model,{rooms,nav}){
      if(keys.size||destination)redraw()
      view()
    }
-   draw(scene,camera)
+   reflect(camera,walk,dirty)
+   draw(scene,camera,dirty)
  }
  function go(dx,dz){
    const p=eye.position, count=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.027))
@@ -144,17 +155,28 @@ function viewer(model,{rooms,nav}){
        }
      }
      if(blocked)break
-     p.set(x,1.50,z)
+     p.set(x,eyeHeight,z)
    }
    return Math.hypot(p.x-startX,p.z-startZ)>.0002
  }
+ // Cap the long edge field, including ultrawides. Shorter edges are
+ // derived from the actual viewport, without vertical correction or warping.
+ function lens(long,aspect){
+    const half=Math.tan(T.MathUtils.degToRad(long/2))
+    return T.MathUtils.radToDeg(2*Math.atan(half/Math.max(1,aspect)))
+ }
  function shape(){
-    const w=canvas.clientWidth,h=canvas.clientHeight,ratio=w/h
-    gl.setPixelRatio(Math.min(devicePixelRatio,touch?1.8:2,Math.sqrt((touch?1400000:2750000)/(w*h))))
-    gl.setSize(w,h,false);eye.aspect=ratio
-    fov=clamp(75-12*Math.log2(ratio),55,90);eye.fov=fov;eye.updateProjectionMatrix()
+    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h
+    const dpr=Math.min(devicePixelRatio,touch?3:2.5,Math.sqrt((touch?2800000:6400000)/(w*h)),gl.capabilities.maxTextureSize/Math.max(w,h))
+    if(gl.getPixelRatio()!==dpr||gl.domElement.width!==Math.floor(w*dpr)||gl.domElement.height!==Math.floor(h*dpr)){
+      gl.setDrawingBufferSize(w,h,dpr)
+    }
+    eye.aspect=orbit.aspect=ratio
+    eye.fov=lens(73+Math.min(5,12*Math.abs(Math.log2(ratio))),ratio)
+    orbit.fov=lens(49+Math.min(16,19*Math.abs(Math.log2(ratio))),ratio)
+    orbit.updateProjectionMatrix();eye.updateProjectionMatrix()
     if(!walk&&pristine)fit()
-    else{
+    else if(flat){
       const span=ortho.top-ortho.bottom
       ortho.left=-span*ratio/2;ortho.right=-ortho.left;ortho.updateProjectionMatrix()
     }
@@ -162,19 +184,32 @@ function viewer(model,{rooms,nav}){
  }
  function fit(){
    const w=canvas.clientWidth,h=canvas.clientHeight,ratio=w/h
-   const tilt=flat?.0001:ratio>.98?.592:.46, az=flat?0:ratio>.98?-.42:-.15
-   ortho.position.setFromSphericalCoords(30,tilt,az).add(center)
-   controls.target.copy(center);ortho.zoom=1;controls.update()
-   ortho.updateMatrixWorld(true)
-   const bounds=new T.Box3(),v=new V()
-   for(const p of dots)bounds.expandByPoint(v.copy(p).applyMatrix4(ortho.matrixWorldInverse))
-   const span=bounds.getSize(new V()),mid=bounds.getCenter(new V())
-   const margin=Math.min(30, w*.033, h*.042), reserve=Math.min(h*.18,86)
-   const scale=Math.min((w-margin*2)/span.x,(h-reserve-margin*1.5)/span.y)
-   const dx=new V(mid.x,mid.y-reserve*.46/scale,0).applyQuaternion(ortho.quaternion)
-   controls.target.add(dx);ortho.position.add(dx)
-   ortho.left=-w/scale/2;ortho.right=-ortho.left;ortho.top=h/scale/2;ortho.bottom=-ortho.top
-   ortho.updateProjectionMatrix();controls.update()
+   const tilt=flat?.0001:ratio>.98?.535:.43, az=flat?0:ratio>.98?-.43:-.16
+   camera.position.setFromSphericalCoords(30,tilt,az).add(center)
+   controls.target.copy(center);camera.zoom=1;controls.update()
+   camera.updateMatrixWorld(true)
+   const margin=Math.min(30,w*.035,h*.042),reserve=Math.min(h*.2,100)
+   const frustum=flat?1:Math.tan(orbit.fov*PI/360)
+   const x=frustum*ratio*(1-2*margin/w),btm=frustum*(1-2*reserve/h),top=frustum*(1-2*margin/h)
+   // Bound each point against all four planes of the perspective frustum.
+   // Leave room for the small toolbar below the house.
+   let hiX=-Infinity,loX=Infinity,hiY=-Infinity,loY=Infinity
+   const v=new V(),inv=camera.quaternion.clone().invert()
+   for(const p of dots){
+     v.copy(p).sub(center).applyQuaternion(inv)
+     const z=flat?0:v.z
+     hiX=Math.max(hiX,v.x+x*z);loX=Math.min(loX,v.x-x*z)
+     hiY=Math.max(hiY,v.y+top*z);loY=Math.min(loY,v.y-btm*z)
+   }
+   const distance=Math.max((hiX-loX)/(2*x),(hiY-loY)/(top+btm))*1.012
+   const offset=new V((hiX+loX)/2,(hiY+loY+(btm-top)*distance)/2,0).applyQuaternion(camera.quaternion)
+   controls.target.copy(center).add(offset)
+   if(flat){
+     ortho.left=-distance*ratio;ortho.right=-ortho.left;ortho.top=distance;ortho.bottom=-distance
+     ortho.updateProjectionMatrix()
+   }
+   camera.position.setFromSphericalCoords(flat?30:distance,tilt,az).add(controls.target)
+   controls.update();camera.updateMatrixWorld()
  }
  function mode(active,isFlat=false){
    document.title='全屋 3D'
@@ -182,7 +217,8 @@ function viewer(model,{rooms,nav}){
    controls.enabled=!walk;controls.enableRotate=!flat
    controls.mouseButtons.LEFT=flat?T.MOUSE.PAN:T.MOUSE.ROTATE
    controls.touches.ONE=flat?T.TOUCH.PAN:T.TOUCH.ROTATE
-   camera=walk?eye:ortho
+   camera=walk?eye:flat?ortho:orbit
+   controls.object=flat?ortho:orbit
    roof.visible=upper.visible=walk;floorShadow.visible=!walk
    sun.intensity=walk?1.35:1.95;light.intensity=walk?1.17:.97;scene.environmentIntensity=walk?.355:.32
    scene.background=walk?bright:pale
@@ -199,7 +235,7 @@ function viewer(model,{rooms,nav}){
  }
  function enter(i,guide=false){
    room=i;const [name,x,z,a]=rooms[i]
-   eye.position.set(x,1.50,z);yaw=a;pitch=rooms[i][4]??-.103;view()
+   eye.position.set(x,eyeHeight,z);yaw=a;pitch=rooms[i][4]??-.103;view()
    mode(true)
    if(guide)tip(touch?'拖动环顾，轻点地面移动':'拖动环顾，点击地面或用 WASD 行走')
  }
@@ -259,7 +295,7 @@ function viewer(model,{rooms,nav}){
      const step=clamp((distance()-pinch)*.009,-.15,.15)
      go(step*Math.cos(yaw),step*Math.sin(yaw))
    }else{
-     const speed=eye.fov*PI/180/canvas.clientHeight
+     const speed=2*Math.tan(eye.fov*PI/360)/canvas.clientHeight
      yaw-=dx*speed;pitch=clamp(pitch+dy*speed,-1.47,1.47)
    }
    redraw()
@@ -284,11 +320,14 @@ function viewer(model,{rooms,nav}){
    else if(e.code==='Digit3')enter(room,!walk)
    else if(walk&&list.hidden&&/^(Key[WASDQE]|ShiftLeft|Arrow(Left|Right|Up|Down))$/.test(e.code)){e.preventDefault();hideHelp();keys.add(e.code);redraw()}
    else if(!walk&&list.hidden){
-     if(e.code==='Equal'||e.code==='Minus'){ortho.zoom=clamp(ortho.zoom*(e.code==='Equal'?1.2:1/1.2),controls.minZoom,controls.maxZoom);pristine=false;ortho.updateProjectionMatrix();redraw()}
+     if(e.code==='Equal'||e.code==='Minus'){const factor=e.code==='Equal'?1.2:1/1.2
+       if(flat){ortho.zoom=clamp(ortho.zoom*factor,controls.minZoom,controls.maxZoom);ortho.updateProjectionMatrix()}
+       else orbit.position.sub(controls.target).divideScalar(factor).add(controls.target)
+       pristine=false;controls.update();redraw()}
      if(e.code.startsWith('Arrow')){e.preventDefault();pristine=false
        const h=e.code==='ArrowRight'?1:e.code==='ArrowLeft'?-1:0,v=e.code==='ArrowUp'?1:e.code==='ArrowDown'?-1:0
        if(flat){const delta=new V(h*.2,0,-v*.2);controls.target.add(delta);ortho.position.add(delta)}
-       else{const polar=new T.Spherical().setFromVector3(ortho.position.clone().sub(controls.target));polar.theta+=h*.08;polar.phi=clamp(polar.phi-v*.06,0,PI*.47);ortho.position.setFromSpherical(polar).add(controls.target)}
+       else{const polar=new T.Spherical().setFromVector3(orbit.position.clone().sub(controls.target));polar.theta+=h*.08;polar.phi=clamp(polar.phi-v*.06,0,PI*.47);orbit.position.setFromSpherical(polar).add(controls.target)}
        controls.update();redraw()
      }
    }
@@ -297,7 +336,7 @@ function viewer(model,{rooms,nav}){
  window.addEventListener('blur',()=>{keys.clear();pointers.clear();destination=null})
  window.addEventListener('resize',shape)
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
- if(DEBUG)globalThis.testView={model,gl,enter,mode,eye,ortho,controls,scene,gates,rooms,grid,redraw}
+ if(DEBUG)globalThis.testView={model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw}
  mode(false)
  state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
 }
