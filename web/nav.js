@@ -62,10 +62,18 @@ export function createNav({x0,z0,w,h,step,mask}) {
       return 0
     }
     function tangent(){
+      let checkedEdge=false
       for(const [c,s] of fan){
+        // Commit to a clear bypass before a nearly sideways tangent uses up
+        // the small gap needed to glide over a diagonal's pixel-sized steps.
+        if(!checkedEdge&&c<.4){
+          checkedEdge=true
+          const side=edge()
+          if(side){bias=side;return [-v*side,u*side,.53]}
+        }
         for(const side of [bias,-bias]){
           const a=u*c-v*s*side,b=v*c+u*s*side
-          const probe=c<.17?.18:.056
+          const probe=c<.17 ? .18 : .09
           if(!free(x+a*probe,z+b*probe))continue
           // Very shallow glances still slide, but don't drift along a wall
           // when the same minute forward component is possible on both sides.
@@ -73,14 +81,14 @@ export function createNav({x0,z0,w,h,step,mask}) {
           bias=side;return [a,b,.42+.58*c]
         }
       }
-      const side=edge()
-      if(side){bias=side;return [-v*side,u*side,.53]}
       return null
     }
     const steps=Math.ceil(length/.012),stride=length/steps
     for(let i=0;i<steps;i++){
       const X=x+u*stride,Z=z+v*stride
-      const probe=slide?.019:stride
+      // Reserve a full cell diagonal plus one substep so a straight
+      // approach to an angled face leaves room for lateral movement.
+      const probe=slide ? .012+Math.SQRT2*step+.002 : stride
       const allowed=gate?gate(x,z,x+u*probe,z+v*probe,true):true
       if(allowed==='wait')break
       const direct=allowed&&clear(x,z,X,Z)
