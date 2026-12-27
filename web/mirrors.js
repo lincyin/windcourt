@@ -35,12 +35,16 @@ function covered(mesh,origin,normal){
  // Thin circular faces use the stored shading normal, since the short outer
  // edges of their triangle fans are sensitive to position quantization.
 // All coordinates are obtained from the loaded scene, including quantization.
-function mirrorFaces(model){
+function mirrorFaces(model,glazing=false){
   const groups=[], opaque=[]
   model.updateMatrixWorld(true)
   model.traverse(mesh=>{
     if(!mesh.isMesh)return
-    if(mesh.material.name!=='Mirror'){
+    if(glazing){
+      // Interior contains the static, clear exterior glazing. The kitchen
+      // slider also uses Window, but must never leave a fixed reflection.
+      if(mesh.material.name!=='Window'||mesh.parent.name!=='Interior')return
+    }else if(mesh.material.name!=='Mirror'){
       if(!mesh.material.transparent)opaque.push(mesh)
       return
     }
@@ -52,7 +56,7 @@ function mirrorFaces(model){
       const a=point(i), b=point(i+1), c=point(i+2)
       const t=new T.Triangle(a,b,c), n=t.getNormal(new V())
       if(Math.abs(n.y)>.01||t.getArea()<.003){
-        if(t.getArea()<.00000015||!normal)continue
+        if(glazing||t.getArea()<.00000015||!normal)continue
         const dir=axis(i)
         if(dir.y<.06||dir.y>.8||dir.dot(axis(i+1))<.99996||dir.dot(axis(i+2))<.99996)continue
         n.copy(dir)
@@ -65,7 +69,7 @@ function mirrorFaces(model){
     }
   })
   return groups.filter(f=>{
-    if(f.area<.021)return false
+    if(f.area<(glazing?.20:.021))return false
     const {verts,n}=f
     f.box=new T.Box3().setFromPoints(verts)
     f.mid=f.box.getCenter(new V())
@@ -88,21 +92,88 @@ function mirrorFaces(model){
   })
 }
 
+// Use the exact pane triangles, including gaps at mullions and angled bays.
+// Roman shades are transparent in the viewer. Also mask their physical
+// bounds in the glass shader so the room image never prints onto the cloth.
+function glassLayer(model,faces){
+  const shades=[],mirrors=[]
+  model.traverse(o=>{
+    if(!o.isMesh)return
+    if(o.material.name==='Mirror')mirrors.push(o)
+    if(o.material.name==='Shade'&&o.parent.name.startsWith('Roman')){
+      const box=new T.Box3().setFromObject(o)
+      shades.push({mesh:o,box})
+    }
+  })
+  for(const f of faces)f.shade=shades.find(s=>s.box.distanceToPoint(f.mid)<.35)
+  return {mirrors,uniforms:{
+    blur:{value:new T.Vector2()},paneNormal:{value:new V()},
+    clothMin:{value:new V()},clothMax:{value:new V()},hasCloth:{value:false}
+  }}
+}
+
+function glassMaterial(texture,uniforms){
+  return new T.ShaderMaterial({
+    transparent:true,depthTest:true,depthWrite:false,
+    uniforms:{...uniforms,reflected:{value:texture}},
+    vertexShader:`
+      varying vec2 coord;
+      varying vec3 pane;
+      void main(){
+        coord=uv;
+        pane=position;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 coord;
+      varying vec3 pane;
+      uniform vec2 blur;
+      uniform vec3 paneNormal,clothMin,clothMax;
+      uniform bool hasCloth;
+      uniform sampler2D reflected;
+      void main(){
+        vec3 path=pane-cameraPosition;
+        if(hasCloth){
+          vec3 r=mix(vec3(-1.),vec3(1.),step(vec3(0.),path))/max(abs(path),vec3(.00001));
+          vec3 a=(clothMin-cameraPosition)*r,b=(clothMax-cameraPosition)*r;
+          vec3 lo=min(a,b),hi=max(a,b);
+          if(max(max(lo.x,lo.y),max(lo.z,0.))<=min(min(hi.x,hi.y),min(hi.z,1.)))discard;
+        }
+        vec2 a=blur*vec2(.93,.38),b=blur*vec2(.38,-.93);
+        vec3 rgb=.25*(texture2D(reflected,coord+a).rgb+texture2D(reflected,coord-a).rgb+
+                      texture2D(reflected,coord+b).rgb+texture2D(reflected,coord-b).rgb);
+        if(any(isnan(rgb))||any(isinf(rgb)))discard;
+        rgb=clamp(rgb,vec3(0.),vec3(12.));
+        float grazing=1.-clamp(dot(-normalize(path),paneNormal),0.,1.);
+        float alpha=.077+.15*grazing*grazing*grazing;
+        gl_FragColor=vec4(rgb*vec3(.94,.98,1.)/(1.+.38*rgb),alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  })
+}
+
 export function makeMirrors(gl,scene,model,touch){
-  const faces=mirrorFaces(model)
-  if(!faces.length)return ()=>{}
-  const large=faces.filter(f=>f.area>=.06),small=faces.filter(f=>f.area<.06)
+ const faces=mirrorFaces(model)
+ const large=faces.filter(f=>f.area>=.06),small=faces.filter(f=>f.area<.06)
  const mirrors=[large,small].filter(group=>group.length).map(group=>makePass(gl,scene,group,touch))
- return (camera,walk,interacting)=>{
+ const panes=mirrorFaces(model,true)
+ const glass=panes.length?makePass(gl,scene,panes,touch,glassLayer(model,panes)):null
+ return (camera,walk,interacting,night=false)=>{
    const changed=gl.shadowMap.needsUpdate
+   if(glass)glass.surface.visible=false
    for(const mirror of mirrors)mirror.surface.visible=false
    for(const mirror of mirrors)mirror.run(camera,walk,interacting,changed)
+   if(glass){
+     glass.run(camera,walk&&night,interacting,changed)
+     glass.surface.visible=glass.active
+   }
    for(const mirror of mirrors)mirror.surface.visible=mirror.active
  }
 }
-function makePass(gl,scene,faces,touch){
+function makePass(gl,scene,faces,touch,glass=null){
  const target=new T.WebGLRenderTarget(1,1,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
-  const surface=new T.Mesh(faces[0].geometry,new T.ShaderMaterial({
+  const surface=new T.Mesh(faces[0].geometry,glass?glassMaterial(target.texture,glass.uniforms):new T.ShaderMaterial({
     uniforms:{reflected:{value:target.texture}},
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-3,
     vertexShader:`
@@ -121,19 +192,49 @@ function makePass(gl,scene,faces,touch){
       }`
   }))
   surface.visible=false
+  // Draw before translucent fabrics and glass. Opaque frames and foreground
+  // objects already have depth and therefore mask the reflection naturally.
+  if(glass){surface.name='Night glazing';surface.renderOrder=-1}
   scene.add(surface)
   const virtual=new T.PerspectiveCamera(),frustum=new T.Frustum(),matrix=new T.Matrix4(),eye=new V(),lastEye=new V()
-  let lastFace=null
+  const screen=new V()
+  let lastFace=null,lastTime=-Infinity,stale=false
+  function chooseGlass(camera){
+    let face=null,best=.014
+    matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    for(const f of faces){
+      const distance=eye.dot(f.n)-f.d
+      if(distance<.055||distance>(touch?5.8:7.)||!frustum.intersectsBox(f.box))continue
+      if(f.shade){
+        f.shade.box.setFromObject(f.shade.mesh)
+        if(f.shade.box.min.y<=f.box.min.y+.02)continue
+      }
+      // Clip the screen footprint to the viewport. Favour the previous pane
+      // near corners so a tiny eye motion cannot alternate the two targets.
+      let x=1,X=-1,y=1,Y=-1
+      for(const p of f.verts){
+        screen.copy(p).applyMatrix4(matrix)
+        if(screen.z>1)continue
+        x=Math.min(x,screen.x);X=Math.max(X,screen.x)
+        y=Math.min(y,screen.y);Y=Math.max(Y,screen.y)
+      }
+      const area=Math.max(0,Math.min(1,X)-Math.max(-1,x))*Math.max(0,Math.min(1,Y)-Math.max(-1,y))
+      const score=area*(f===lastFace?1.23:1)/(1+.14*f.mid.distanceToSquared(eye))
+      if(score>best){best=score;face=f}
+    }
+    return face
+  }
   const pass={surface,active:false,run:reflect}
   return pass
   function reflect(camera,walk,interacting,changed){
     pass.active=false
-    if(changed)lastFace=null
+    if(changed){if(glass)stale=true;else lastFace=null}
     if(!walk||!camera.isPerspectiveCamera)return
     camera.getWorldPosition(eye)
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     let face,nearest=touch?2.4:3
-    for(const f of faces){
+    if(glass)face=chooseGlass(camera)
+    else for(const f of faces){
       const distance=f.mid.distanceTo(eye)
       if(distance<nearest&&eye.dot(f.n)-f.d>.05&&frustum.intersectsBox(f.box)){
         face=f;nearest=distance
@@ -142,10 +243,26 @@ function makePass(gl,scene,faces,touch){
     if(!face)return
     // Because the texture is parameterized on the mirror plane, a pure
     // camera rotation always reuses it. During motion tolerate a small step.
-    if(face!==lastFace||eye.distanceToSquared(lastEye)>(interacting?(touch?.0025:.0004):1e-10)){
+    const now=performance.now()
+    if(glass){
+      const u=glass.uniforms
+      u.paneNormal.value.copy(face.n)
+      u.hasCloth.value=!!face.shade
+      if(face.shade){
+        u.clothMin.value.copy(face.shade.box.min)
+        u.clothMax.value.copy(face.shade.box.max)
+      }
+      if(interacting&&now-lastTime<(touch?220:135)){
+        pass.active=face===lastFace
+        return
+      }
+    }
+    const threshold=glass?(interacting?(touch?.0225:.0081):.000064):(interacting?(touch?.0025:.0004):1e-10)
+    if(stale||face!==lastFace||eye.distanceToSquared(lastEye)>threshold){
       const {n,d,right,up,left,bottom,width,height}=face
-      const scale=Math.min(gl.capabilities.maxTextureSize,face.area<.06?(touch?176:320):(touch?640:1152))/Math.max(width,height)
+      const scale=Math.min(gl.capabilities.maxTextureSize,glass?(touch?192:320):face.area<.06?(touch?176:320):(touch?640:1152))/Math.max(width,height)
       target.setSize(Math.ceil(width*scale),Math.ceil(height*scale))
+      if(glass)glass.uniforms.blur.value.set(1.25/target.width,1.25/target.height)
       const distance=eye.dot(n)-d
       virtual.position.copy(eye).addScaledVector(n,-2*distance)
       virtual.quaternion.setFromRotationMatrix(matrix.makeBasis(right,up,n.clone().negate()))
@@ -159,13 +276,17 @@ function makePass(gl,scene,faces,touch){
       virtual.projectionMatrix.makePerspective(l*s,(l+width)*s,(b+height)*s,b*s,virtual.near,virtual.far)
       virtual.projectionMatrixInverse.copy(virtual.projectionMatrix).invert()
       const previous=gl.getRenderTarget()
+      const hidden=glass?glass.mirrors.filter(m=>m.visible):[]
       try {
+        for(const mesh of hidden)mesh.visible=false
         gl.setRenderTarget(target)
         gl.render(scene,virtual)
       } finally {
+        for(const mesh of hidden)mesh.visible=true
         gl.setRenderTarget(previous)
       }
       lastFace=face;lastEye.copy(eye)
+      stale=false;lastTime=now
       surface.geometry=face.geometry
     }
     pass.active=true

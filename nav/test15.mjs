@@ -76,6 +76,7 @@ for (const [j,[name,x,z]] of guests.entries()){
   }
 }
 assert.deepEqual(walk(mask),[]);
+const liveMap=(await import('../web/nav.js')).createNav(data);for(const x of [1.89,3.28])assert(liveMap.clear(x,3.63,x,2.69),'Walk-in aisle');
 for(const radius of [.135,.155,.18,.20,.22]) {
   const grid=mask.slice();
   for(const obj of dynamic)removeDoor(grid,obj,1,radius);
@@ -95,6 +96,6 @@ const all=mask.slice();
 for(const obj of dynamic)removeDoor(all,obj,0,.155);
 assert.deepEqual(walk(all),ids.slice(5));
 console.log('All closed',walk(all));
-for(const [name,x,z] of [['exterior',0,-5.3],['TV',2.6,-4.55],['island',-.85,-1.5],['pillar',1,-.35],['dining',2.35,-.2],['bed',3,4.9],['cabinet',2,2.95],['bathroom glass',-4,.0],['outside',1e9,0]]){
+for(const [name,x,z] of [['exterior',0,-5.3],['TV',2.6,-4.55],['island',-.85,-1.5],['pillar',1,-.35],['dining',2.35,-.2],['bed',3,4.9],['steel upright bay',2.65,2.66],['ironing cabinet',4.85,3],['bathroom glass',-4,.0],['outside',1e9,0]]){
   console.log(name,nav.can(x,z));assert(!nav.can(x,z),name);
 }

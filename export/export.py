@@ -39,7 +39,7 @@ for o in sc.objects:
     o[prop]=float(o.id_properties_ui(prop).as_dict()['max'])
     o.update_tag()
 vl.update()
-assert len(controls)==19
+assert len(controls)==16
 opened={k:o.matrix_world.copy() for k,(o,p) in controls.items()}
 for o,p in controls.values():o[p]=0.;o.update_tag()
 vl.update()
@@ -144,6 +144,8 @@ for o in sc.objects:
         if '频闪测速标' in o.name:cap=5000
         if mid.startswith(('library-','weiyi-','evedal-')):cap=n
         if 'SACKit' in o.name:cap=n
+        if '洞洞板' in o.name or '铁架' in o.name or o.get('Roman') or mid=='k16-brushed-sink':cap=n
+        if any(t in o.name for t in ('MUJI','POÄNG','LYCKSELE','Jones · ')):cap=n
         if n>cap*1.22:
             dec=o.modifiers.new('reduce','DECIMATE')
             dec.ratio=cap/n
@@ -170,6 +172,10 @@ kind={
 kind.update(dict.fromkeys(('strip','task','bulb','even','loggia-3500','coves14'),'Light'))
 kind.update(dict.fromkeys(('wood','woodx','woody','honey','honeyY','walnut','pale','H3349 ST19','oak'),'Oak'))
 kind.update(dict.fromkeys(('boucle','blue','canvas','cotton','bedflax','tweed','tan','twill','linen','pillow','grey','char','cloth','rug','basket','twill2'),'Textile'))
+finishes['Folio']=(.78,0,1)
+finishes['BlackBoard']=(.48,0,1)
+kind['jones-1856']='Folio'
+kind['U999 ST12']='BlackBoard'
 finishes['Papers']=(.78,0,1)
 kind['ux-papers']='Papers'
 finishes['Desktop']=(.53,0,1)
@@ -187,6 +193,7 @@ finishes.update({'Smoke':(.088,.085,.245),'Opal':(.33,0,1)})
 kind.update({'evedal-smoke':'Smoke','evedal-opal':'Opal','evedal-wood':'Oak','evedal-brass':'Brushed','evedal-base':'Gloss'})
 kind.update({'pantry-amber':'Glass','panthella-opal':'Opal','lens':'Downlight'})
 finishes['Downlight']=(.25,0,1.)
+texnames.update(Folio='folio',BlackBoard='blackwood')
 texnames['Papers']='papers'
 texnames['Stainless']='hairline'
 texnames['Quartz']='crystal_grain'
@@ -249,7 +256,7 @@ def surface(m):
     if f=='Oak':co=(np.asarray(co)*1.23).clip(0,1)
     if f=='Table':co=[.79,.58,.37]
     if f in ('Textile','Wool','Velvet','Loop','Fur'):co=(np.asarray(co)*1.23).clip(0,1)
-    if f in ('Display','Canvas','Papers'):co=[1,1,1]
+    if f in ('Display','Canvas','Papers','Folio','BlackBoard'):co=[1,1,1]
     palette[m]=(mid,f,np.array(co))
     return palette[m]
 
@@ -309,7 +316,7 @@ for obj,c in scene_objs:
         if c=='2.1' and material_id(obj.active_material)=='floor':
             pos[:,[0,2]]=np.round(pos[:,[0,2]],3)
         lo=pos.min(0);hi=pos.max(0)
-        group=tags.get(obj)
+        group=obj.get('Roman ID') or tags.get(obj)
         if not group:
             if c.startswith('4.'):group='Roof'
             elif c=='1.3':group='Upper'
@@ -357,7 +364,7 @@ for obj,c in scene_objs:
             if f in texnames:
                 x,y,z=p.T;dx,dy,dz=hi-lo
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
-                layer={'Papers':'Paper','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
+                layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
                 if mid in ('maruni-oak','ux-papers'):assert layer in me.uv_layers
                 if f=='Quartz':
                     # Uniform submillimetre crystals, independent of the
@@ -398,12 +405,17 @@ for obj,c in scene_objs:
                     u,v=uv[:,0],1.-uv[:,1]
                 # Wrap whole meshes by full mirrored periods. Retain continuous UVs
                 # and exactly represent all samples on a binary sub-texel grid.
-                step=32768 if f in ('Floor','Papers') else 8192
+                step=32768 if f in ('Floor','Papers','Folio') else 8192
                 arr[:,9]=np.rint((u-2*math.floor(u.min()*.5))*step)/step
                 arr[:,10]=np.rint((v-2*math.floor(v.min()*.5))*step)/step
             if f=='Floor':
                 assert c=='2.1'
                 arr=plank_edges(arr)
+            if obj.get('Roman'):
+                points=get(me.loops,'vertex_index',1,np.int32).ravel()[idx]
+                delta=get(me.attributes['roman_delta'].data,'vector',3)[points]
+                assert f=='Shade' and delta[:,1].max()>1.8
+                arr=np.column_stack((arr,delta))
             groups[group][f].append(arr);stats[c]+=len(arr)//3
     finally:e.to_mesh_clear()
 # In the full model the foyer cabinet runs tight to the false ceiling.
@@ -434,6 +446,8 @@ print('TRIS',sum(stats.values()),stats.most_common(15),time.monotonic()-start,fl
 assets={
  'land':('Ref-762.jpg',(1146,644)),
  'bloom':('Garden-07.png',(1024,1536)),
+ 'folio':('Jones1856.jpg',(2560,2120)),
+ 'blackwood':('EGGER-H3349-ST19.jpg',(768,1536)),
  'papers':('ux_papers.jpg',(4096,4096)),
  'board':('EGGER-H3349-ST19.jpg',(1024,2048)),
  'wood':('oak_veneer_02_diff_4k.jpg',(1024,1024)),
@@ -490,7 +504,7 @@ def pattern(style):
             return encode(lut[np.asarray(src),np.arange(3)],95)
         src=src.convert('RGB').resize(dim,Image.Resampling.LANCZOS)
         src=np.asarray(src,dtype='float32')
-        if style in ('land','bloom'):return encode(src,95)
+        if style in ('land','bloom','folio'):return encode(src,95)
         lum=src@np.array([.26,.62,.12],dtype='float32')
         if style=='stone':
             pores=src[:,:,1]/255
@@ -501,6 +515,9 @@ def pattern(style):
             # applies green to roughness, while metallic remains zero.
             r=Image.fromarray(slab_channel(src,2)).resize((1024,512),Image.Resampling.LANCZOS)
             microfinish[style]=encode(np.repeat(np.asarray(r)[:,:,None]*255,3,axis=2),94)
+        elif style=='blackwood':
+            normalmap(style,lum,.012)
+            shade=np.clip(32+(lum-lum.mean())*.22,20,45)
         elif style=='board':
             normalmap(style,lum,.011)
             return encode(src+(lum-lum.mean())[:,:,None]*.51,94)
@@ -570,11 +587,11 @@ from mathutils.bvhtree import BVHTree
 
 def detail_surface(rows,g,f):
     # Broad flat geometry needs a few more samples to retain contact shadows.
-    if g in controls or f not in ('Matte','Satin','Oak','Board','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware'):return rows
+    if g in controls or f not in ('Matte','Satin','Oak','Board','BlackBoard','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware'):return rows
     tris=rows.reshape(-1,3,rows.shape[1])
     p=tris[:,:,:3]
     a2=np.linalg.norm(np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]),axis=1)
-    ok=(a2>(.002 if g in ('Shell','Roof') else .022))&(np.abs(tris[:,0,3:6]).max(1)>.995)
+    ok=(a2>(.0015 if g in ('Shell','Roof') else .009))&(np.abs(tris[:,0,3:6]).max(1)>.995)
     if f=='Floor':ok&=tris[:,0,4]>.5
     if g=='Roof':ok&=tris[:,0,4]<-.5
     if g=='Shell':ok&=p[:,:,1].max(1)>-.02
@@ -585,10 +602,10 @@ def detail_surface(rows,g,f):
         e=more[:,:,:3]-np.roll(more[:,:,:3],-1,axis=1)
         lensq=np.sum(e*e,axis=-1)
         a2=np.linalg.norm(np.cross(e[:,0,:],e[:,1,:]),axis=1)
-        limit=.17 if f=='Floor' else .29 if g in ('Roof','Shell') else .245
+        limit=.14 if f=='Floor' else .155 if g in ('Roof','Shell') else .16
         keep=(lensq.max(1)<limit**2)
-        if g not in ('Roof','Shell'):keep|=a2<(.012 if f=='Floor' else .025)
-        else:keep|=(a2<.0008)
+        if g not in ('Roof','Shell'):keep|=a2<(.006 if f=='Floor' else .007)
+        else:keep|=(a2<.0005)
         parts.append(more[keep]);more=more[~keep]
         if not len(more):break
         k=lensq[~keep].argmax(1)
@@ -596,7 +613,25 @@ def detail_surface(rows,g,f):
         a,b,c=(more[ij,(k+t)%3] for t in range(3))
         ab=(a+b)*.5
         more=np.concatenate((np.stack((a,ab,c),axis=1),np.stack((ab,b,c),axis=1)))
-    return np.concatenate(parts+[more]).reshape(-1,rows.shape[1])
+    # Conform both sides of split edges before encoding. Hanging midpoints
+    # otherwise open pinholes as Meshopt rounds the two triangles separately.
+    leaf=np.concatenate(parts+[more])
+    def coord(a):
+        q=np.rint(a.astype(float)*30000.).astype(np.int64)
+        return ((q[...,0]*1048576+q[...,1])*1048576+q[...,2])
+    keys=np.unique(coord(leaf[:,:,:3]))
+    for step in range(10):
+        p=leaf[:,:,:3]
+        mid=(p+np.roll(p,-1,axis=1))*.5
+        valid=(np.sum((p-mid)**2,axis=2)>.00001)&np.isin(coord(mid),keys,kind='sort')
+        valid &= np.abs(leaf[:,:,3:6]).max(2)>.998
+        select=valid.any(1)
+        if not np.any(select):break
+        k=valid[select].argmax(1);q=leaf[select];idx=np.arange(len(k))
+        a,b,c=(q[idx,(k+t)%3] for t in range(3))
+        ab=(a+b)*.5
+        leaf=np.concatenate((leaf[~select],np.stack((a,ab,c),axis=1),np.stack((ab,b,c),axis=1)))
+    return leaf.reshape(-1,rows.shape[1])
 
 def shadow_volume():
     opaque=[]
@@ -626,7 +661,7 @@ def directions(n):
 volume=shadow_volume()
 rays=directions(26)
 def ambient(v,g,f,faces):
-    if g in controls or f not in ('Matte','Satin','Oak','Board','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware','Textile','Loop','Velvet','Wool'):return
+    if g in controls or f not in ('Matte','Satin','Oak','Board','BlackBoard','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware','Textile','Loop','Velvet','Wool'):return
     norm=v[:,3:6]
     # Only axial or nearly axial faces. For curved fabric use geometric self shading.
     axis=np.argmax(np.abs(norm),axis=1)
@@ -669,8 +704,8 @@ def ambient(v,g,f,faces):
                        np.bincount(dst,weights*values[src],minlength=len(v)))
             values=(values*1.85+neighbors)/(links+1.85)
         occlusion=values[ids]
-    if g=='Roof':occlusion=.42+.58*occlusion
-    if g=='Shell':occlusion=.095+.905*occlusion
+    if g=='Roof':occlusion=.56+.44*occlusion
+    if g=='Shell':occlusion=.26+.74*occlusion
     if f in ('Textile','Loop','Velvet','Wool'):occlusion=.59+.41*occlusion
     # Shadows from soft reflected daylight, with a little warm bounce.
     v[ids,6:9]*=1.-(1.-occlusion[:,None])*np.array([.96,1.,1.035])
@@ -696,7 +731,7 @@ for obj,_ in scene_objs:
     if length[i]<.12:continue
     p=pts.mean(0); is_cove=p[1]>2.6 or mid in ('coves14','loggia-3500')
     light_sources.append(('cove' if is_cove else 'task',p,i,length[i]/2,1.))
-for pos,power in [((5.658,1.318,-4.14),.56),((1.77,.49,5.815),.27),((4.585,.62,5.68),.27),((-4.395,.61,-5.814),.35),
+for pos,power in [((4.998,1.67,5.747),.49),((-2.98,1.10,1.79),.28),((5.658,1.318,-4.14),.56),((1.77,.49,5.815),.27),((4.585,.62,5.68),.27),((-4.395,.61,-5.814),.35),
                   ((1.89,1.82,3.09),.22),((3.28,1.82,3.09),.22),((-2.02,2.32,-3.962),.29)]:
     light_sources.append(('lamp',np.array(pos),0,0,power))
 print('LIGHT FIELD',len(light_sources),'total')
@@ -731,7 +766,7 @@ def indirect(v,g):
                     shadow=np.fromiter((volume.ray_cast(x,y,z)[3] is not None for x,y,z in zip(coords.tolist(),r.tolist(),(t-.072).tolist())),bool,len(ids))
                     q[ids[shadow]]*=.18
         elif typ=='cove':
-            q=(.38+.62*lam)*1.5*np.exp(-4.6*d)
+            q=(.34+.66*lam)*(.42 if i!=1 and at[1]>2.35 else 1.5)*np.exp(-4.9*d)
         elif typ=='task':
             q=(.24+.76*lam)*1.72*np.exp(-4.75*d)
             if i!=1:q*=np.clip(.84+ray[:,1]*4.,.18,1.)
@@ -740,6 +775,25 @@ def indirect(v,g):
         a[j]+=q*np.clip((reach-d)/(.18*reach),0,1)
     return np.rint(np.clip(a/3.,0,1)*255).astype(np.uint8)
 
+# Spatially compact meshes keep off-camera rooms outside the draw list.
+def patches(v,t,g,f):
+    if g not in ('Interior','Roof','Shell') or len(t)<16000 or f in ('Desktop','Mirror','Glass','Shade','FlutedGlass'):
+        yield slice(None),t
+        return
+    p=np.mean(v[t,:3],axis=1)
+    zone=np.floor(p[:,[0,2]]/2.25).astype(np.int32)
+    code=zone[:,0]*16+zone[:,1]
+    order=np.argsort(code,kind='stable')
+    groups=np.split(order,1+np.flatnonzero(np.diff(code[order])))
+    small=[]
+    for cells in groups:
+        if len(cells)<1900:
+            small.append(cells);continue
+        ids,idx=np.unique(t[cells],return_inverse=True)
+        yield ids,idx.reshape(-1,3)
+    if small:
+        ids,idx=np.unique(t[np.concatenate(small)],return_inverse=True)
+        yield ids,idx.reshape(-1,3)
 texture={};materials={}
 def matidx(f):
     if f in materials:return materials[f]
@@ -759,7 +813,7 @@ def matidx(f):
         img=push('images',dict(bufferView=store(microfinish[key]),mimeType='image/jpeg'))
         pbr['metallicRoughnessTexture']=dict(index=push('textures',dict(sampler=sampler,source=img)))
     m=dict(name=f,pbrMetallicRoughness=pbr,doubleSided=True)
-    if f in ('Board','Travertine','Quartz','Textile','Loop','Velvet','Wool','Stainless'):
+    if f in ('Board','BlackBoard','Travertine','Quartz','Textile','Loop','Velvet','Wool','Stainless'):
         key=texnames[f]; roughness=relief[key]
         img=push('images',dict(bufferView=store(roughness),mimeType='image/jpeg'))
         m['normalTexture']=dict(index=push('textures',dict(sampler=sampler,source=img)),scale=1.)
@@ -769,11 +823,17 @@ def matidx(f):
     materials[f]=push('materials',m)
     return materials[f]
 
-assert set(groups)==set(controls)|{'Interior','Roof','Upper','Shell'}
+assert set(groups)==set(controls)|{'Interior','Roof','Upper','Shell','RomanEast','RomanSouth'}
 total=0
 for g,mats in sorted(groups.items()):
     group=dict(name=g,children=[])
-    if g in controls:group.update(translation=origins[g].tolist(),extras=extra[g])
+    if g=='Roof':
+        group['extras']={'deck':[-3.465,-.955,-4.81,-3.749,.080],'coves':[[round(float(x),5)for x in (*p,h if i==0 else -h)]for t,p,i,h,_ in light_sources if t=='cove' and i!=1 and p[1]>2.35]}
+        print('COVE lines',len(group['extras']['coves']))
+    if g in controls:
+        labels=dict(Entry='入户门',Kitchen='厨房移门',Door00='次卧门',Door01='客卫门',Door02='书房门',Door03='主卧门',Door04='主卫门',Door05='储物间左门',Door06='储物间右门',Fit19='洗手台侧柜',Fit13='熨衣柜左门',Fit14='熨衣柜右门')
+        extra[g]['label']=labels.get(g,'衣帽间柜门')
+        group.update(translation=origins[g].tolist(),extras=extra[g])
     doc['scenes'][0]['nodes'].append(push('nodes',group))
     print('BATCH',g,len(mats),sum(len(a)//3 for l in mats.values() for a in l),flush=True)
     for f,parts in sorted(mats.items()):
@@ -797,13 +857,26 @@ for g,mats in sorted(groups.items()):
         peak=65535 if f=='Desktop' else 255
         color=np.full((len(v),4),peak,np.uint16 if f=='Desktop' else np.uint8)
         color[:,:3]=np.rint(peak*np.clip(v[:,6:9],0,1))
-        attrs=dict(POSITION=acc(v[:,:3],5126,3,True),NORMAL=acc(norm,5126,3),COLOR_0=acc(color,5123 if f=='Desktop' else 5121,4))
-        attrs['_LAMP']=acc(indirect(v,g),5121,1)
-        if f in texnames:attrs['TEXCOORD_0']=acc(v[:,9:],5126,2)
-        prim=dict(attributes=attrs,material=matidx(f),indices=acc(faces.ravel(),5123 if len(v)<=65535 else 5125,1))
-        node=dict(mesh=push('meshes',dict(primitives=[prim])))
-        group['children'].append(push('nodes',node))
-        total+=len(faces)
+        irradiance=indirect(v,g)
+        # Linear smoothing on each face. Don't interpolate occlusion across corners.
+        if len(faces)>20 and g in ('Interior','Shell','Roof') and f in ('Matte','Satin','Board','Tile','Travertine','Floor','Quartz'):
+            a=faces.ravel();b=np.roll(faces,1,axis=1).ravel()
+            w=np.exp(-np.sum((v[a,:3]-v[b,:3])**2,1)/.043)
+            totalweight=np.bincount(a,w,minlength=len(v))+np.bincount(b,w,minlength=len(v))
+            field=irradiance.astype(float)
+            for j in range(2):
+                field=(3*field+np.bincount(a,w*field[b],minlength=len(v))+np.bincount(b,w*field[a],minlength=len(v)))/(3+totalweight)
+            irradiance=np.rint(field).astype(np.uint8)
+        for sel,tris in patches(v,faces,g,f):
+            part=v[sel]
+            attrs=dict(POSITION=acc(part[:,:3],5126,3,True),NORMAL=acc(part[:,3:6],5126,3),COLOR_0=acc(color[sel],5123 if f=='Desktop' else 5121,4))
+            attrs['_LAMP']=acc(irradiance[sel],5121,1)
+            if f in texnames:attrs['TEXCOORD_0']=acc(part[:,9:11],5126,2)
+            if g.startswith('Roman'):attrs['_LIFT']=acc(part[:,9:12],5126,3)
+            prim=dict(attributes=attrs,material=matidx(f),indices=acc(tris.ravel(),5123 if len(part)<=65535 else 5125,1))
+            node=dict(mesh=push('meshes',dict(primitives=[prim])))
+            group['children'].append(push('nodes',node))
+            total+=len(tris)
 assert sum(m['name']=='Travertine' for m in doc['materials'])==1
 assert {'Quartz','Corian','Tile','Earthenware'}.issubset(materials)
 if any(material_id(o.active_material)=='ux-papers' for o in sc.objects):

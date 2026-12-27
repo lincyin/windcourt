@@ -15,8 +15,8 @@ const doc = await io.read(process.argv[2] || path('../export/home.glb'));
 const views = JSON.parse(readFileSync(process.argv[3] || path('../web/rooms.json'), 'utf8'));
 const stations = views.map(([,x,z],i) => ({id:'P'+String(i+1).padStart(2,'0'),x,z}));
 assert.equal(stations.length,15);
-const groups = doc.getRoot().listScenes()[0].listChildren().filter(n => ['Interior','Shell'].includes(n.getName())||n.getName().startsWith('Fit'));
-assert.equal(groups.length,12);
+const groups = doc.getRoot().listScenes()[0].listChildren().filter(n => ['Interior','Shell'].includes(n.getName()));
+assert.equal(groups.length,2);
 const surfaces = [];
 let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
 for(const g of groups) for(const child of g.listChildren()) {
@@ -73,7 +73,7 @@ for(const {xyz,indices} of surfaces) {
     const high=Math.max(xyz[a+1],xyz[b+1],xyz[c+1]);
     // Slab, wood boards, tiles, thresholds and rugs support movement. The floor
     // continues through door openings even where the surface finish has a seam.
-    if(low>=-.047 && high<=.06 && high-low<.005) raster(ground,point(a),point(b),point(c));
+    if(low>=-.047 && high<=.081 && high-low<.005) raster(ground,point(a),point(b),point(c));
     // Furniture, pillars, static jambs, fixtures, walls and windows.
     if(high>.095 && low<1.80) raster(block,point(a),point(b),point(c));
   }

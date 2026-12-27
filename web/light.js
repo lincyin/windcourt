@@ -7,6 +7,9 @@ export function ambient(gl,small){
   // Keep linear view depth and contact occlusion separate from colour so
   // the edge-aware filter does not soften textile, wood or thin geometry.
   const ao=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGFormat,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
+  // Stable targets avoid repeated framebuffer destruction during a drag.
+  const preview=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)})
+  const quickAO=ao.clone()
   const shape=new T.Vector2(), size=new T.Vector2()
   const pass=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const material=new T.ShaderMaterial({
@@ -52,14 +55,45 @@ export function ambient(gl,small){
       gl_FragColor=vec4(occ,-p.z,0.,1.);
     }
    `})
+  // A quarter-resolution bright pass and a separable diffusion kernel.
+  // Neither pass needs another scene render, temporal history or depth.
+  const halo=()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false})
+  const seed=halo(),blur=halo()
+  const scatter=new T.ShaderMaterial({
+    depthTest:false,depthWrite:false,
+    uniforms:{source:{value:null},stepUV:{value:new T.Vector2()},extract:{value:0}},
+    vertexShader:material.vertexShader,
+    fragmentShader:`
+      varying vec2 uvv;
+      uniform sampler2D source;
+      uniform vec2 stepUV;
+      uniform float extract;
+      void main(){
+        vec3 c;
+        if(extract>.5){
+          c=vec3(0.);
+          for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+            vec3 a=texture2D(source,uvv+vec2(float(i),float(j))*stepUV).rgb;
+            if(any(isnan(a))||any(isinf(a)))continue;
+            float v=dot(a,vec3(.23,.68,.09));
+            c+=min(a,vec3(6.))*smoothstep(.79,2.25,v)/9.;
+          }
+        }else{
+          c=texture2D(source,uvv).rgb*.227027;
+          c+=(texture2D(source,uvv+1.384615*stepUV).rgb+texture2D(source,uvv-1.384615*stepUV).rgb)*.316216;
+          c+=(texture2D(source,uvv+3.230769*stepUV).rgb+texture2D(source,uvv-3.230769*stepUV).rgb)*.070270;
+        }
+        gl_FragColor=vec4(c,1.);
+      }`
+  })
   const composite=new T.ShaderMaterial({
     depthTest:false,depthWrite:false,
-    uniforms:{image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
+    uniforms:{bloom:{value:seed.texture},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
     vertexShader:material.vertexShader,
     fragmentShader:`
     varying vec2 uvv;
     uniform vec2 size;
-    uniform sampler2D image,shadow;
+    uniform sampler2D image,shadow,bloom;
     void main(){
       vec3 rgb=texture2D(image,uvv).rgb;
       vec2 a=texture2D(shadow,uvv).rg;
@@ -71,23 +105,63 @@ export function ambient(gl,small){
         float w=1./(1.+dot(delta,delta)*.55+dz*dz);
         acc+=w*vec2(oc.r,1.);
       }
-      rgb*=exp(-acc.x/acc.y*vec3(.91,.98,1.06));
+      // Isolated subpixel outliers along quantized edges: only repair a
+      // pixel if all four neighbours agree, preserving actual linear lamps.
+      vec3 x=texture2D(image,uvv+vec2(1./size.x,0.)).rgb;
+      vec3 y=texture2D(image,uvv-vec2(1./size.x,0.)).rgb;
+      vec3 z=texture2D(image,uvv+vec2(0.,1./size.y)).rgb;
+      vec3 w=texture2D(image,uvv-vec2(0.,1./size.y)).rgb;
+      vec3 lo=min(min(x,y),min(z,w)),hi=max(max(x,y),max(z,w));
+      vec3 range=hi-lo;
+      vec3 mean=(x+y+z+w)*.25;
+      if(any(isnan(mean))||any(isinf(mean))){mean=vec3(.27);range=vec3(1.);}
+      if(any(isnan(rgb))||any(isinf(rgb)))rgb=mean;
+      float dev=length(rgb-mean)/(length(mean)+.028);
+      float coherence=length(range)/(length(mean)+.028);
+      rgb=mix(rgb,mean,smoothstep(.12,.65,dev)*(1.-smoothstep(.07,.49,coherence)));
+      float bright=dot(rgb,vec3(.23,.68,.09));
+      rgb*=exp(-acc.x/max(.001,acc.y)*vec3(.83,.9,.98)*(1.-smoothstep(.74,2.2,bright)));
+      rgb+=texture2D(bloom,uvv).rgb*.081;
+      // Sub-code-value dither suppresses banding in shallow gradients.
+      float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
       gl_FragColor=vec4(rgb,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      gl_FragColor.rgb+=grain/300.;
     }
    `})
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),material)
   plane.frustumCulled=false;pass.add(plane)
   return (scene,cam,moving)=>{
      gl.getDrawingBufferSize(shape)
-     if(!shape.equals(size)){size.copy(shape);buffer.setSize(size.x,size.y);ao.setSize(size.x,size.y)}
+     const target=moving?preview:buffer,shadow=moving?quickAO:ao
+     size.copy(shape)
+     if(moving)size.multiplyScalar(small?.73:.80).round()
+     else if(!small&&gl.getPixelRatio()<1.55){
+       // Resolve fine handles and cabinet gaps on low-DPI monitors.
+       const scale=Math.min(1.55/gl.getPixelRatio(),Math.sqrt(3800000/(shape.x*shape.y)))
+       if(scale>1.05)size.multiplyScalar(scale).round()
+     }
+     target.setSize(size.x,size.y);shadow.setSize(size.x,size.y)
+     material.uniforms.zbuf.value=target.depthTexture
+     composite.uniforms.image.value=target.texture
+     composite.uniforms.shadow.value=shadow.texture
      const u=material.uniforms
-     u.taps.value=moving?(small?9:15):(small?21:36)
+     u.taps.value=moving?(small?8:11):(small?25:40)
      u.inv.value.copy(cam.projectionMatrixInverse);u.pers.value=cam.isPerspectiveCamera?1:0
      u.lens.value=size.y*cam.projectionMatrix.elements[5]*.5
-     gl.setRenderTarget(buffer);gl.render(scene,cam)
-     gl.setRenderTarget(ao);plane.material=material;gl.render(pass,eye)
+     gl.setRenderTarget(target);gl.render(scene,cam)
+     gl.setRenderTarget(shadow);plane.material=material;gl.render(pass,eye)
+     const f=small?6:4,bw=Math.max(1,Math.ceil(size.x/f)),bh=Math.max(1,Math.ceil(size.y/f))
+     seed.setSize(bw,bh);blur.setSize(bw,bh)
+     const S=scatter.uniforms
+     plane.material=scatter
+     S.source.value=target.texture;S.extract.value=1;S.stepUV.value.set(.31/bw,.31/bh)
+     gl.setRenderTarget(seed);gl.render(pass,eye)
+     S.source.value=seed.texture;S.extract.value=0;S.stepUV.value.set(1.65/bw,0)
+     gl.setRenderTarget(blur);gl.render(pass,eye)
+     S.source.value=blur.texture;S.stepUV.value.set(0,1.65/bh)
+     gl.setRenderTarget(seed);gl.render(pass,eye)
      gl.setRenderTarget(null);plane.material=composite
      gl.render(pass,eye)
   }

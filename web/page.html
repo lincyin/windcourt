@@ -52,10 +52,19 @@ body.looking nav{visibility:hidden}
 body.looking:after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:4px;height:4px;border-radius:50%;background:#fffe;box-shadow:0 0 2px 1px #1c1a1866;pointer-events:none}
 body.looking #help{bottom:8px}
 #help{white-space:normal;width:max-content;max-width:92vw;text-align:center}
+#doorAction{position:absolute;transform:translate(-50%,-50%);min-height:44px;padding:0 15px;gap:8px;white-space:nowrap;background:#292b28ed;color:#fff;box-shadow:0 2px 10px #0002;border:1px solid #ffffff42;left:50%;top:50%;margin:0}
+#doorAction kbd{font:500 12px/19px -apple-system,BlinkMacSystemFont,sans-serif;min-width:20px;border:1px solid #ffffff61;border-radius:5px;color:#fffd}
+#doorAction svg{height:18px;width:18px}
+#doorAction:focus-visible{outline:2px solid #fff;box-shadow:0 0 0 5px #373d33}
+@media(hover:hover) and (pointer:fine){#doorAction:hover{background:#111310}}
+@media(pointer:coarse){#doorAction kbd{display:none}}
+#doorAction:active{background:#101110}
+body.looking #doorAction{pointer-events:none}
 </style></head>
 <body>
-<canvas aria-label="三维模型。拖动旋转，滚轮缩放，双击进入房间。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。" tabindex="0"></canvas>
+<canvas aria-label="三维模型。拖动旋转，滚轮缩放，双击进入房间。点击门扇开关门，漫游时也可点击提示或按 F 键。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。" tabindex="0"></canvas>
 <div id="state" role="status" aria-label="加载中"></div>
+<button id="doorAction" type="button" aria-keyshortcuts="F" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h14v17M6 4l8-2v20l-8-1M11 12v1"/></svg><span aria-live="polite"></span><kbd aria-hidden="true">F</kbd></button>
 <aside hidden>
 <div id="help" role="status"></div>
 <div id="rooms" role="group" aria-label="选择房间" hidden></div>
