@@ -501,9 +501,9 @@ def pattern(style):
         elif style=='crystal_grain':
             # Fine aggregate, no bands, striations or pores. A separate
             # micro-normal catches a grazing highlight on both worktops.
-            grain=field(358,358)
+            grain=field(308,308)
             specks=np.clip((grain-1.44)*1.75,0.,1.)
-            shade=253+1.8*noise+1.85*field(196,196)-specks*13.
+            shade=253+1.8*noise+1.85*field(196,196)-specks*24.
             normalmap(style,shade,.008)
         elif style=='hairline':
             shade=246+5*field(7,570)+2.4*field(16,352)+1.8*noise
