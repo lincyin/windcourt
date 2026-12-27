@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.key
+.key.*
+.DS_Store
+*.webloc
+*.log
