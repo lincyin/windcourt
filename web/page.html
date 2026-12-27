@@ -29,16 +29,20 @@ button svg{height:21px;width:21px;stroke:currentColor;stroke-width:1.6;fill:none
 #choose[aria-expanded=true] svg{transform:rotate(180deg)}
 #rooms{position:absolute;bottom:calc(100% + 10px);width:min(291px,90vw);display:grid;grid-template-columns:repeat(3,1fr);border-radius:19px;max-height:calc(100dvh - 115px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;padding:6px}
 #rooms button{border-radius:13px}
-@media(hover:hover){button:hover{background:#eeede9}}
+@media(hover:hover) and (pointer:fine){button:hover{background:#eeede9}}
 button:active{background:#e3e1d9}
 button[aria-pressed=true],#rooms [aria-current=true]{background:#32332f;color:#fff}
 #help{position:absolute;bottom:calc(100% + 11px);white-space:nowrap;font-size:12px;letter-spacing:.06em;background:#fffefbea;color:#484943;padding:7px 14px;border-radius:24px;transition:opacity .25s;pointer-events:none;opacity:0}
 #help.show{opacity:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}#state:empty:after{animation:none}}
 @media (max-height:540px){:root{--base:max(7px,env(safe-area-inset-bottom))}}
+body.looking nav{visibility:hidden}
+body.looking:after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:4px;height:4px;border-radius:50%;background:#fffe;box-shadow:0 0 2px 1px #1c1a1866;pointer-events:none}
+body.looking #help{bottom:8px}
+#help{white-space:normal;width:max-content;max-width:92vw;text-align:center}
 </style></head>
 <body>
-<canvas aria-label="三维模型。拖动旋转，滚轮缩放，双击进入房间。漫游中用方向键或 WASD 行走，按 Esc 回到全屋。" tabindex="0"></canvas>
+<canvas aria-label="三维模型。拖动旋转，滚轮缩放，双击进入房间。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。" tabindex="0"></canvas>
 <div id="state" role="status" aria-label="加载中"></div>
 <aside hidden>
 <div id="help" role="status"></div>

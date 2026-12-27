@@ -211,9 +211,107 @@ function viewer(model,{rooms,nav}){
    camera.position.setFromSphericalCoords(flat?30:distance,tilt,az).add(controls.target)
    controls.update();camera.updateMatrixWorld()
  }
+
+ // Pointer lock belongs to the browser. Never reacquire it after Escape,
+ // tab changes, or permission errors without another deliberate click.
+ const locked=()=>document.pointerLockElement===canvas
+ let resumeLook=false,pending=false,lockEpoch=0
+ function stopMoving(){keys.clear();pointers.clear();destination=null}
+ function release(){
+   pending=false;lockEpoch++;stopMoving()
+   if(locked())document.exitPointerLock()
+ }
+ function grab(){
+   if(!walk||touch||locked()||pending||!list.hidden)return
+   const epoch=++lockEpoch
+   pending=true;resumeLook=false
+   canvas.focus({preventScroll:true})
+   const denied=()=>{
+     if(!pending||epoch!==lockEpoch)return
+     pending=false
+     if(walk)tip('拖动环顾，点击地面或用 WASD 行走')
+   }
+   try{
+     const r=canvas.requestPointerLock()
+     r?.catch(denied)
+   }catch{denied()}
+ }
+ document.addEventListener('pointerlockerror',()=>{
+   if(!pending)return
+   pending=false
+   if(walk)tip('拖动环顾，点击地面或用 WASD 行走')
+ })
+ document.addEventListener('pointerlockchange',()=>{
+   const active=locked()
+   if(active&&(!pending||!walk||document.hidden)){release();return}
+   pending=false
+   const had=document.body.classList.contains('looking')
+   document.body.classList.toggle('looking',active)
+   if(active){
+     resumeLook=false;canvas.focus({preventScroll:true})
+     tip('移动鼠标环顾 · WASD 行走 · Esc 释放鼠标')
+   }else if(had&&walk){
+     stopMoving();resumeLook=true
+     tip('点击画面继续漫游 · Esc 回到全屋')
+   }
+ })
+ document.addEventListener('mousemove',e=>{
+   if(!walk||!locked())return
+   yaw+=e.movementX*.00235
+   pitch=clamp(pitch-e.movementY*.00235,-1.47,1.47)
+   redraw()
+ })
+ // Relative device look. The optical axis in world coordinates is independent
+ // of roll. Accumulate deltas so a manual pan never snaps back to the sensor.
+ let anchor,permission,watching=false,ready=false
+ function calibrate(){anchor=null}
+ function motion(e){
+   if(!walk||document.hidden||!list.hidden||pointers.size){calibrate();return}
+   if(![e.alpha,e.beta,e.gamma].every(Number.isFinite))return
+   const rad=PI/180
+   const f=new V(0,0,-1).applyEuler(new T.Euler(e.beta*rad,e.gamma*rad,e.alpha*rad,'ZXY'))
+   const angle=screen.orientation?.angle??window.orientation??0
+   const h=Math.atan2(f.x,f.y),v=Math.asin(clamp(f.z,-1,1))
+   if(!ready){ready=true;tip('转动手机或拖动环顾 · 轻点地面移动')}
+   if(!anchor||angle!==anchor.angle){anchor={h,v,angle};return}
+   const dh=Math.atan2(Math.sin(h-anchor.h),Math.cos(h-anchor.h)),dv=v-anchor.v
+   if(Math.abs(dh)>.8||Math.abs(dv)>.8){anchor={h,v,angle};return}
+   if(Math.hypot(dh,dv)<.0016)return
+   const a=reduce?1:.52
+   anchor.h+=dh*a;anchor.v+=dv*a
+   if(Math.abs(v)<1.49)yaw+=dh*a
+   pitch=clamp(pitch+dv*a,-1.47,1.47)
+   redraw()
+ }
+ function unwatch(){
+   calibrate()
+   if(watching)window.removeEventListener('deviceorientation',motion)
+   watching=false;ready=false
+ }
+ async function orient(){
+   calibrate()
+   const sensor=window.DeviceOrientationEvent
+   if(!touch||!sensor||watching||!isSecureContext)return
+   try{
+     if(sensor.requestPermission){
+       permission??=sensor.requestPermission()
+       if(await permission!=='granted')return
+     }
+     if(!walk||watching||document.hidden)return
+     window.addEventListener('deviceorientation',motion)
+     watching=true
+   }catch{permission=null}
+ }
+ window.addEventListener('orientationchange',calibrate)
+ screen.orientation?.addEventListener?.('change',calibrate)
+ document.addEventListener('visibilitychange',()=>{
+   if(document.hidden){release();unwatch()}
+   else if(walk&&touch&&(!window.DeviceOrientationEvent?.requestPermission||permission))orient()
+ })
  function mode(active,isFlat=false){
    document.title='全屋 3D'
-   walk=active;flat=isFlat;keys.clear();destination=null;pristine=true
+   walk=active;flat=isFlat;stopMoving();pristine=true;resumeLook=false
+   if(!walk){release();unwatch()}
    controls.enabled=!walk;controls.enableRotate=!flat
    controls.mouseButtons.LEFT=flat?T.MOUSE.PAN:T.MOUSE.ROTATE
    controls.touches.ONE=flat?T.TOUCH.PAN:T.TOUCH.ROTATE
@@ -237,10 +335,11 @@ function viewer(model,{rooms,nav}){
    room=i;const [name,x,z,a]=rooms[i]
    eye.position.set(x,eyeHeight,z);yaw=a;pitch=rooms[i][4]??-.103;view()
    mode(true)
-   if(guide)tip(touch?'拖动环顾，轻点地面移动':'拖动环顾，点击地面或用 WASD 行走')
+   if(touch){if(guide)tip('拖动环顾 · 轻点地面移动');orient()}
+   else grab()
  }
  function menu(show){
-   hideHelp();list.hidden=!show;chooser.setAttribute('aria-expanded',String(show))
+   hideHelp();calibrate();if(show){release()}list.hidden=!show;chooser.setAttribute('aria-expanded',String(show))
    Array.from(list.children).forEach((b,i)=>b.setAttribute('aria-current',String(walk&&room===i)))
  }
  function hideHelp(){clearTimeout(helpTimer);help.classList.remove('show')}
@@ -279,7 +378,12 @@ function viewer(model,{rooms,nav}){
  }
  const distance=()=>{const [a,b]=pointers.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
  canvas.addEventListener('pointerdown',e=>{
+   if(locked()){
+     if(e.button===0){hideHelp();view();eye.updateMatrixWorld();tap({clientX:canvas.clientWidth/2,clientY:canvas.clientHeight/2})}
+     return
+   }
    hideHelp();if(e.button!==0)return
+   calibrate()
    canvas.setPointerCapture(e.pointerId)
    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,total:0,first:performance.now()})
    if(pointers.size>1)for(const p of pointers.values())p.total=100
@@ -302,7 +406,10 @@ function viewer(model,{rooms,nav}){
  })
  canvas.addEventListener('pointerup',e=>{
    const p=pointers.get(e.pointerId);pointers.delete(e.pointerId)
-   if(p&&p.total<7&&performance.now()-p.first<520)tap(e)
+   if(p&&p.total<7&&performance.now()-p.first<520){
+     if(walk&&resumeLook&&e.pointerType==='mouse')grab()
+     else tap(e)
+   }
  })
  for(const k of ['pointercancel','lostpointercapture'])canvas.addEventListener(k,e=>pointers.delete(e.pointerId))
  canvas.addEventListener('wheel',e=>{
@@ -312,7 +419,10 @@ function viewer(model,{rooms,nav}){
  },{passive:false})
  window.addEventListener('keydown',e=>{
    if(e.metaKey||e.ctrlKey||e.altKey)return
+   if(e.code==='Tab'&&locked()){release();return}
    if(e.code==='Escape'){
+     if(e.repeat)return
+     if(locked()||pending){release();return}
      if(!list.hidden){menu(false);chooser.focus()}else mode(false)
    }else if(e.code==='Home')mode(false)
    else if(e.code==='Digit1')mode(false)
@@ -333,7 +443,7 @@ function viewer(model,{rooms,nav}){
    }
  })
  window.addEventListener('keyup',e=>keys.delete(e.code))
- window.addEventListener('blur',()=>{keys.clear();pointers.clear();destination=null})
+ window.addEventListener('blur',()=>{calibrate();release()})
  window.addEventListener('resize',shape)
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
  if(DEBUG)globalThis.testView={model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw}

@@ -11,6 +11,11 @@ import numpy as np
 import os
 if os.environ.get('BLENDER_PILLOW_PATH'):
     sys.path.append(os.environ['BLENDER_PILLOW_PATH'])
+else:
+    root=Path(__file__).resolve()
+    for _ in range(4):root=root.parent
+    local=root/'env3/lib'/('python%d.%d'%sys.version_info[:2])/'site-packages'
+    if local.is_dir():sys.path.append(str(local))
 from PIL import Image
 
 start=time.monotonic()
@@ -95,16 +100,17 @@ for o in sc.objects:
     if '泡棉软包' in o.name:soft_shell_uv(o.data)
     scene_objs.append((o,c))
     part=o
-    featured=False
+    botanical=any(material_id(s.material).startswith('fern-') for s in o.material_slots)
+    featured=botanical
     while part is not None:
-        if any(tag in part.name.lower() for tag in ('embody','studio display','studio-display','studio_display','studiodisplay')):
+        if any(tag in part.name.lower() for tag in ('embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','magic keyboard','magic trackpad')):
             featured=True;break
         part=part.parent
     if o.type=='CURVE':
         o.data.resolution_u=min(o.data.resolution_u,8 if featured else 5)
         o.data.bevel_resolution=min(o.data.bevel_resolution,2 if featured else 1 if c in ('3.4','11.3','7.4','6.4','8.3') else 0)
     n=len(o.data.vertices) if o.type=='MESH' else 0
-    profile=(mid in ('H3349 ST19','W1000','roman-white','corian-white','wood','oak','woodx','woody','porc','mirror-chrome','flush-white-25','tile') or c in ('3.4','7.4','8.3','11.3'))
+    profile=(mid in ('H3349 ST19','W1000','roman-white','quartz-light','corian-white','wood','oak','woodx','woody','porc','mirror-chrome','flush-white-25','tile') or c in ('3.4','7.4','8.3','11.3'))
     for mod in o.modifiers:
         if mod.type=='SUBSURF':
             mod.show_viewport=n<=240 and (featured or c in ('9.4','3.4','10.3'))
@@ -131,7 +137,7 @@ for o in sc.objects:
         if c in ('3.2','3.3'):cap=1200
         if c.startswith('1.') or c in ('4.2','2.1','2.4','3.1','7.2','5.5','11.1'):cap=n
         if featured:cap=min(n,7600 if n>16000 else n)
-        if mid=='studio-wallpaper':cap=n
+        if mid=='studio-wallpaper' or botanical or mid=='maruni-oak':cap=n
         if '盘编' in o.name:cap=14500
         if '滴孔' in o.name:cap=4000
         if n>cap*1.22:
@@ -146,18 +152,22 @@ print('READY',len(scene_objs),time.monotonic()-start,flush=True)
 finishes={
     'Matte':(.77,0,1),'Satin':(.41,0,1),'Gloss':(.19,.06,1),
     'Alloy':(.33,.62,1),'Chrome':(.135,.91,1),'Polished':(.049,.97,1),'Brushed':(.28,.86,1),'Mirror':(.07,.85,1),
-    'Board':(.44,0,1),'Oak':(.43,0,1),'Table':(.43,0,1),'Floor':(.58,0,1),'Travertine':(.42,0,1),
+    'Board':(.44,0,1),'Oak':(.43,0,1),'Table':(.43,0,1),'Floor':(.58,0,1),'Travertine':(.435,0,1),
+    'Quartz':(.30,0,1),'Earthenware':(.61,0,1),'Corian':(.37,0,1),'Tile':(.43,0,1),
     'Window':(.12,.05,.12),'SatinGlass':(.63,0,.72),'FlutedGlass':(.19,.04,.34),
     'Glass':(.16,.04,.31),'Shade':(.79,0,.66),'Light':(.42,0,1),
     'Textile':(.79,0,1),'Wool':(.81,0,1),'Loop':(.84,0,1),'Velvet':(.74,0,1),'Fur':(.91,0,1),'Canvas':(.72,0,1),'Display':(.48,0,1)}
 kind={
     'glass':'Window','showglass':'FlutedGlass','acid':'SatinGlass','cornerfrost':'SatinGlass',
     'crystal':'Glass','water':'Glass','greyglass':'Glass','sheer':'Shade',
-    'mirror':'Mirror','floor':'Floor','stone':'Travertine','roman-white':'Travertine',
+    'mirror':'Mirror','floor':'Floor','roman-white':'Travertine',
+    'maruni-oak':'Oak','quartz-light':'Quartz','earthenware':'Earthenware','corian-white':'Corian','tile':'Tile','tile2':'Tile',
     'artTV':'Display','artBed':'Canvas'}
 kind.update(dict.fromkeys(('strip','task','bulb','even','loggia-3500','coves14'),'Light'))
 kind.update(dict.fromkeys(('wood','woodx','woody','honey','honeyY','walnut','pale','H3349 ST19','oak'),'Oak'))
 kind.update(dict.fromkeys(('boucle','blue','canvas','cotton','bedflax','tweed','tan','twill','linen','pillow','grey','char','cloth','rug','basket','twill2'),'Textile'))
+finishes['Papers']=(.78,0,1)
+kind['ux-papers']='Papers'
 finishes['Desktop']=(.53,0,1)
 kind['studio-wallpaper']='Desktop'
 kind['mirror-chrome']='Polished'
@@ -169,7 +179,43 @@ finishes.update({'ApplianceGlass':(.15,.025,1.),'ApplianceEnamel':(.28,.055,1.),
     'Stainless':(.307,.975,1.),'Aluminium':(.31,.83,1.),'BlackGlass':(.175,.06,1.),'Optics':(.075,.52,1.),'Ports':(.41,.14,1.)})
 kind.update({'k16-white-glass':'ApplianceGlass','k16-white-enamel':'ApplianceEnamel','k16-appliance-controls':'Controls',
     'k16-brushed-sink':'Stainless','display-aluminium':'Aluminium','display-border':'BlackGlass','display-optics':'Optics','display-i-o':'Ports'})
+texnames['Papers']='papers'
 texnames['Stainless']='hairline'
+texnames['Quartz']='crystal_grain'
+# M0 uses one slab shader. Its tint is shared between all primitives.
+# Vertex colour supplies ambient shading and the packed texture modulates it.
+slab_objects={o for o in sc.objects if material_id(o.active_material)=='roman-white'}
+slab_materials={o.active_material for o in slab_objects}
+assert len(slab_materials)==1 and slab_objects
+slab=slab_materials.pop()
+slab_nodes=slab.node_tree.nodes
+slab_linear=np.asarray(slab.diffuse_color[:3],dtype=float)
+assert np.isfinite(slab_linear).all() and 0.<slab_linear.min()<=slab_linear.max()<=1.
+# A single scalar matches the previous luminance budget, without bleaching
+# the warm body colour. PBR factors are linear, not sRGB.
+slab_gain=min(1./slab_linear.max(),.936/np.dot(slab_linear,[.2126,.7152,.0722]))
+slab_tint=np.clip(slab_linear*slab_gain,0.,1.).tolist()
+slab_image=next(t for t in slab_nodes if t.type=='TEX_IMAGE')
+assert slab_image.image.name=='vein_cut.png' and slab_image.image.packed_file
+assert slab_image.extension=='REPEAT'
+slab_maps={}
+for node in slab_nodes:
+    if node.type!='MAP_RANGE' or not node.inputs[0].is_linked:continue
+    link=node.inputs[0].links[0]
+    if link.from_node.type!='SEPARATE_COLOR':continue
+    channel=list(link.from_node.outputs).index(link.from_socket)
+    slab_maps[channel]=tuple(float(i.default_value) for i in node.inputs[1:5])
+assert set(slab_maps)=={0,1,2}
+def slab_channel(src,channel):
+    lo,hi,a,b=slab_maps[channel]
+    return a+(b-a)*np.clip((src[:,:,channel]/255.-lo)/(hi-lo),0.,1.)
+quartz_objects={o for o in sc.objects if material_id(o.active_material)=='quartz-light'}
+quartz_materials={o.active_material for o in quartz_objects}
+assert len(quartz_objects)==2 and len(quartz_materials)==1
+quartz=quartz_materials.pop()
+quartz_tint=list(quartz.diffuse_color[:3])
+slab_seen=set()
+quartz_seen=set()
 palette={}
 def surface(m):
     if m in palette:return palette[m]
@@ -180,13 +226,22 @@ def surface(m):
     else:co=[.84,.89,.89];r=.5;metal=0.
     f=kind.get(mid,'Chrome' if metal>.77 else 'Alloy' if metal>.22 else 'Matte' if r>.55 else 'Gloss' if r<.28 else 'Satin')
     if mid in ('catfur','catdark','catlight'):co=[.84,.82,.78]
-    if mid=='floor':co=[.70,.51,.342]
+    if mid=='floor':co=[1.,1.,1.]
     if mid=='H3349 ST19':co=[1.,1.,1.]
-    if f=='Travertine':co=[.985,.93,.85]
+    if f=='Travertine':
+        assert m.original==slab
+        co=[1.,1.,1.]
+    if f=='Quartz':
+        assert m.original==quartz
+        co=[1.,1.,1.]
+    if f in ('Earthenware','Corian','Tile'):
+        co=m.diffuse_color[:3]
+        finishes[f]=(float(m.roughness),float(m.metallic),1.)
+    if mid=='maruni-oak' or mid.startswith('fern-'):co=m.diffuse_color[:3]
     if f=='Oak':co=(np.asarray(co)*1.23).clip(0,1)
     if f=='Table':co=[.79,.58,.37]
     if f in ('Textile','Wool','Velvet','Loop','Fur'):co=(np.asarray(co)*1.23).clip(0,1)
-    if f in ('Display','Canvas'):co=[1,1,1]
+    if f in ('Display','Canvas','Papers'):co=[1,1,1]
     palette[m]=(mid,f,np.array(co))
     return palette[m]
 
@@ -195,8 +250,45 @@ def get(seq,field,n,dtype=np.float32):
     seq.foreach_get(field,a.ravel())
     return a
 
+# A joint is narrower than one 16-bit position step across this scene.
+# Snap the nominal seams shut and shade a ~1.2 mm feather on the inside.
+# The feather integrates to a contact line of roughly 0.14 mm, without
+# z-fighting, alpha decals or a flickering view into the backing plane.
+plank_count=0
+plank_trim=0
+def plank_edges(rows):
+    global plank_count,plank_trim
+    plank_count+=1
+    tris=rows.reshape(-1,3,rows.shape[1])
+    deck=np.all(tris[:,:,4]>.995,axis=1)
+    upper=tris[deck]
+    assert len(upper)
+    verts=upper.reshape(-1,rows.shape[1])
+    x0,z0=verts[:,[0,2]].min(0)
+    x1,z1=verts[:,[0,2]].max(0)
+    w=x1-x0
+    h=z1-z0
+    width=.0012
+    if min(w,h)<width*3:return rows
+    p=upper[:,:,:3]
+    area=np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0])[:,1].sum()*.5
+    # Do not fill a notched wall return or an oblique floor cut. Such
+    # pieces keep their exact CAD shape, UV and adjoining seam shadows.
+    if abs(area-w*h)>w*h*1e-5:return rows
+    corners=np.array([[x0,z0],[x0,z1],[x1,z1],[x1,z0]])
+    ids=np.abs(corners[:,None,:]-verts[None,:,[0,2]]).sum(-1).argmin(1)
+    rim=verts[ids].copy()
+    if not np.allclose(rim[:,[0,2]],corners,atol=1e-6):return rows
+    inside=rim+(rim[[3,2,1,0]]-rim)*(width/w)+(rim[[1,0,3,2]]-rim)*(width/h)
+    rim[:,6:9]*=.88
+    ring=np.concatenate((rim,inside))
+    faces=((0,1,5),(0,5,4),(1,2,6),(1,6,5),(2,3,7),(2,7,6),
+           (3,0,4),(3,4,7),(4,5,6),(4,6,7))
+    plank_trim+=1
+    return np.concatenate((tris[~deck],ring[np.asarray(faces)])).reshape(-1,rows.shape[1])
+
 groups=defaultdict(lambda:defaultdict(list));stats=Counter()
-for ix,(obj,c) in enumerate(scene_objs):
+for obj,c in scene_objs:
     e=obj.evaluated_get(deps)
     me=e.to_mesh()
     try:
@@ -204,9 +296,8 @@ for ix,(obj,c) in enumerate(scene_objs):
         matrix=axis@np.asarray(e.matrix_world)[:3]
         a=matrix[:,:3]
         pos=get(me.vertices,'co',3)@a.T+matrix[:,3]
-        # The 0.56 mm expansion gaps alias as a broken black line from
-        # orthographic views. Meet plank edges at their nominal millimetre;
-        # keep individual board grains, physical outlines and colour changes.
+        # Nominal board edges are in whole mm. Quantize them together,
+        # then form a shaded joint on the top face of each full board.
         if c=='2.1' and material_id(obj.active_material)=='floor':
             pos[:,[0,2]]=np.round(pos[:,[0,2]],3)
         lo=pos.min(0);hi=pos.max(0)
@@ -236,6 +327,7 @@ for ix,(obj,c) in enumerate(scene_objs):
             # Original gaps between artwork / backing are just 0.10–0.17 mm.
             if f in ('Display','Canvas'):p=p+n*.00063
             if f=='Desktop':p=p+n*.00036
+            if '键面印字' in obj.name:p[:,1]+=.00032
             if f=='Ports' and '部冲孔' in obj.name:p=p+n*.00041
             arr[:,:3]=np.round(p-origins.get(group,0.),5)
             arr[:,3:6]=np.rint(n*480)/480
@@ -254,17 +346,29 @@ for ix,(obj,c) in enumerate(scene_objs):
                 arr[:,6:9]=np.clip(color[point_ids,:3],0.,1.)
                 print('DESKTOP',len(color),'points',len(idx)//3,'triangles',flush=True)
             if mid=='gap' and c=='2.1':arr[:,6:9]=[.38,.275,.18]
-            if mid=='floor':arr[:,6:9]*=.905+.155*((ix*37)%97)/96
             if f in texnames:
                 x,y,z=p.T;dx,dy,dz=hi-lo
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
-                layer={'Floor':'Oak figure','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
-                if layer and layer in me.uv_layers:
+                layer={'Papers':'Paper','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
+                if mid in ('maruni-oak','ux-papers'):assert layer in me.uv_layers
+                if f=='Quartz':
+                    # Uniform submillimetre crystals, independent of the
+                    # long-axis slab mapping used on the island and sills.
+                    assert obj in quartz_objects and mat.original==quartz
+                    quartz_seen.add(obj)
+                    fn=np.mean(n.reshape(-1,3,3),axis=1)
+                    major=np.repeat(np.argmax(np.abs(fn),axis=1),3)
+                    u=np.where(major==0,z,x)/.36
+                    v=np.where(major==1,z,y)/.36
+                elif layer and layer in me.uv_layers:
                     uv=get(me.uv_layers[layer].data,'uv',2)[idx]
                     u,v=uv[:,0],1.-uv[:,1]
-                elif f=='Floor':u,v=z/.8,x/2.1
+                    if f=='Travertine':
+                        assert obj in slab_objects and mat.original==slab
+                        slab_seen.add(obj)
+                elif f=='Floor':raise ValueError('Missing PowerDekor floor UV')
                 elif f in ('Oak','Table','Board'):u,v=hor/1.3,np.where(np.abs(n[:,1])>.65,z,y)/2.8
-                elif f=='Travertine':u,v=hor/2.72,np.where(np.abs(n[:,1])>.65,z,y)/1.12
+                elif f=='Travertine':raise ValueError('A physical slab has no dimensioned UVs')
                 elif f=='Stainless':
                     fn=np.mean(n.reshape(-1,3,3),axis=1)
                     major=np.repeat(np.argmax(np.abs(fn),axis=1),3)
@@ -286,10 +390,13 @@ for ix,(obj,c) in enumerate(scene_objs):
                     u,v=uv[:,0],1.-uv[:,1]
                 # Wrap whole meshes by full mirrored periods. Retain continuous UVs
                 # and exactly represent all samples on a binary sub-texel grid.
-                step=8192
+                step=32768 if f in ('Floor','Papers') else 8192
                 arr[:,9]=np.rint((u-2*math.floor(u.min()*.5))*step)/step
                 arr[:,10]=np.rint((v-2*math.floor(v.min()*.5))*step)/step
-            groups[group][f].append(arr);stats[c]+=len(idx)//3
+            if f=='Floor':
+                assert c=='2.1'
+                arr=plank_edges(arr)
+            groups[group][f].append(arr);stats[c]+=len(arr)//3
     finally:e.to_mesh_clear()
 # In the full model the foyer cabinet runs tight to the false ceiling.
 # A thin cut face closes its top in the overhead web view. Do not
@@ -305,6 +412,12 @@ if '15' in str(sc.get('Revision','')):
     assert any('客卫' in t and '墙出斜切薄嘴' in t for t in taps)
     assert any('主卧' in t and '一体立柱' in t for t in taps)
     print('BASIN MIXERS',len(taps),'components',flush=True)
+print('FLOOR WEB',plank_count,'PowerDekor planks,',plank_trim,'feathered,',plank_count-plank_trim,'notched or narrow',flush=True)
+assert plank_count and plank_trim
+assert quartz_seen==quartz_objects
+print('QUARTZ WEB',len(quartz_seen),'kitchen parts, glTF linear',quartz_tint,flush=True)
+assert slab_seen==slab_objects,(len(slab_seen),len(slab_objects))
+print('STONE WEB',len(slab_seen),'parts, one finish, source linear',slab_linear.tolist(),'glTF linear',slab_tint,flush=True)
 print('TRIS',sum(stats.values()),stats.most_common(15),time.monotonic()-start,flush=True)
 
 # Only encode approved surface pixels, never source JPG/PNG chunks or metadata.
@@ -313,14 +426,19 @@ print('TRIS',sum(stats.values()),stats.most_common(15),time.monotonic()-start,fl
 assets={
  'land':('Ref-762.jpg',(1146,644)),
  'bloom':('Garden-07.png',(1024,1536)),
+ 'papers':('ux_papers.jpg',(4096,4096)),
  'board':('EGGER-H3349-ST19.jpg',(1024,2048)),
  'wood':('oak_veneer_02_diff_4k.jpg',(1024,1024)),
  'table':('white_oak_veneer_diff_2k.jpg',(1024,1024)),
- 'floor':('oak_figure.png',(2048,1388)),
+ # The 2 × 10 atlas allocates twice as many pixels/mm across the grain
+ # as along it. Band-limit across the short axis for almost square
+ # physical texels without sacrificing length or clipping any plank.
+ 'floor':('powerdekor_oak.jpg',(4096,2048)),
  'wool':('poly_wool_herringbone_diff_2k.jpg',(768,768)),
  'stone':('vein_cut.png',(2048,1024)),
 }
 relief={}
+microfinish={}
 def encode(px,quality=92):
     raw=io.BytesIO()
     image=Image.fromarray(np.uint8(np.clip(px,0,255)))
@@ -344,23 +462,33 @@ def pattern(style):
         if style=='land':
             assert src.size==(6900,2888)
             src=src.crop((2973,1123,4116,1766))
+        if style=='papers':
+            assert src.size==dim
+            return encode(np.asarray(src.convert('RGB')),97)
+        if style=='floor':
+            assert src.size==(4096,4096)
+            src=src.convert('RGB').resize(dim,Image.Resampling.LANCZOS)
+            return encode(np.asarray(src),95)
         src=src.convert('RGB').resize(dim,Image.Resampling.LANCZOS)
         src=np.asarray(src,dtype='float32')
         if style in ('land','bloom'):return encode(src,95)
         lum=src@np.array([.26,.62,.12],dtype='float32')
         if style=='stone':
-            veins=src[:,:,0]/255
             pores=src[:,:,1]/255
-            factor=np.clip(.301+1.286*(veins-.08),.3,1.43)*np.clip(.22+1.835*(pores-.21),.22,1)
+            factor=slab_channel(src,0)*slab_channel(src,1)
             shade=237*np.power(factor,.425)
             normalmap(style,(pores-.6)*185,.016)
+            # Bake non-colour roughness from the original B channel. glTF
+            # applies green to roughness, while metallic remains zero.
+            r=Image.fromarray(slab_channel(src,2)).resize((1024,512),Image.Resampling.LANCZOS)
+            microfinish[style]=encode(np.repeat(np.asarray(r)[:,:,None]*255,3,axis=2),94)
         elif style=='board':
             normalmap(style,lum,.011)
             return encode(src+(lum-lum.mean())[:,:,None]*.51,94)
         else:
-            gain={'floor':.63,'wood':1.26,'table':1.32,'wool':1.58}[style]
+            gain={'wood':1.26,'table':1.32,'wool':1.58}[style]
             shade=231+(lum-lum.mean())*gain
-            if style in ('floor','wool'):normalmap(style,lum,.005 if style=='floor' else .016)
+            if style=='wool':normalmap(style,lum,.016)
     else:
         rng=np.random.default_rng(545)
         dim=640 if style!='rib' else 64
@@ -370,6 +498,13 @@ def pattern(style):
             return np.asarray(Image.fromarray(grid).resize((dim,dim),Image.Resampling.BICUBIC))
         noise=field(dim,dim)
         if style=='rib':shade=211+42*np.cos(x*math.pi/dim)
+        elif style=='crystal_grain':
+            # Fine aggregate, no bands, striations or pores. A separate
+            # micro-normal catches a grazing highlight on both worktops.
+            grain=field(358,358)
+            specks=np.clip((grain-1.44)*1.75,0.,1.)
+            shade=253+1.8*noise+1.85*field(196,196)-specks*13.
+            normalmap(style,shade,.008)
         elif style=='hairline':
             shade=246+5*field(7,570)+2.4*field(16,352)+1.8*noise
             normalmap(style,shade,.013)
@@ -390,7 +525,7 @@ def pattern(style):
     return encode(np.repeat(shade[:,:,None],3,axis=2),94)
 buf=bytearray()
 doc=dict(asset={'version':'2.0'},buffers=[{}],bufferViews=[],accessors=[],nodes=[],meshes=[],materials=[],
-         images=[],textures=[],samplers=[dict(wrapS=33648,wrapT=33648,magFilter=9729,minFilter=9987)],
+         images=[],textures=[],samplers=[dict(wrapS=w,wrapT=w,magFilter=9729,minFilter=9987) for w in (33648,10497)],
          scenes=[dict(nodes=[])],scene=0)
 
 def push(key,obj):
@@ -416,7 +551,7 @@ from mathutils.bvhtree import BVHTree
 
 def detail_surface(rows,g,f):
     # Broad flat geometry needs a few more samples to retain contact shadows.
-    if g in controls or f not in ('Matte','Satin','Oak','Board','Table','Floor','Travertine'):return rows
+    if g in controls or f not in ('Matte','Satin','Oak','Board','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware'):return rows
     tris=rows.reshape(-1,3,rows.shape[1])
     p=tris[:,:,:3]
     a2=np.linalg.norm(np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]),axis=1)
@@ -472,7 +607,7 @@ def directions(n):
 volume=shadow_volume()
 rays=directions(26)
 def ambient(v,g,f,faces):
-    if g in controls or f not in ('Matte','Satin','Oak','Board','Table','Floor','Travertine','Textile','Loop','Velvet','Wool'):return
+    if g in controls or f not in ('Matte','Satin','Oak','Board','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware','Textile','Loop','Velvet','Wool'):return
     norm=v[:,3:6]
     # Only axial or nearly axial faces. For curved fabric use geometric self shading.
     axis=np.argmax(np.abs(norm),axis=1)
@@ -525,18 +660,25 @@ texture={};materials={}
 def matidx(f):
     if f in materials:return materials[f]
     rough,metal,alpha=finishes[f]
+    sampler=1 if f=='Travertine' else 0
     pbr=dict(baseColorFactor=[1,1,1,alpha],metallicFactor=metal,roughnessFactor=rough)
     if f in texnames:
         key=texnames[f]
         if key not in texture:
             img=push('images',dict(bufferView=store(pattern(key)),mimeType='image/jpeg'))
-            texture[key]=push('textures',dict(sampler=0,source=img))
+            texture[key]=push('textures',dict(sampler=sampler,source=img))
         pbr['baseColorTexture']={'index':texture[key]}
+    if f=='Quartz':pbr['baseColorFactor']=[*quartz_tint,1.]
+    if f=='Travertine':
+        pbr['baseColorFactor']=[*slab_tint,1.]
+        pbr['roughnessFactor']=1.
+        img=push('images',dict(bufferView=store(microfinish[key]),mimeType='image/jpeg'))
+        pbr['metallicRoughnessTexture']=dict(index=push('textures',dict(sampler=sampler,source=img)))
     m=dict(name=f,pbrMetallicRoughness=pbr,doubleSided=True)
-    if f in ('Board','Floor','Travertine','Textile','Loop','Velvet','Wool','Stainless'):
+    if f in ('Board','Travertine','Quartz','Textile','Loop','Velvet','Wool','Stainless'):
         key=texnames[f]; roughness=relief[key]
         img=push('images',dict(bufferView=store(roughness),mimeType='image/jpeg'))
-        m['normalTexture']=dict(index=push('textures',dict(sampler=0,source=img)),scale=1.)
+        m['normalTexture']=dict(index=push('textures',dict(sampler=sampler,source=img)),scale=1.)
     if alpha<1:m['alphaMode']='BLEND'
     if f=='Light':m['emissiveFactor']=[1.,.8,.52]
     materials[f]=push('materials',m)
@@ -576,6 +718,11 @@ for g,mats in sorted(groups.items()):
         node=dict(mesh=push('meshes',dict(primitives=[prim])))
         group['children'].append(push('nodes',node))
         total+=len(faces)
+assert sum(m['name']=='Travertine' for m in doc['materials'])==1
+assert {'Quartz','Corian','Tile','Earthenware'}.issubset(materials)
+if any(material_id(o.active_material)=='ux-papers' for o in sc.objects):
+    assert 'Papers' in materials
+    print('PAPER WEB',sum(material_id(o.active_material)=='ux-papers' for o,c in scene_objs),'papers, sRGB 4096',flush=True)
 doc['buffers'][0]['byteLength']=len(buf)
 js=json.dumps(doc,separators=(',',':'),allow_nan=False).encode()
 assert b'"uri"' not in js and b'/Users/' not in js and b'.blend' not in js
