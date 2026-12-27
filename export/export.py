@@ -7,6 +7,7 @@ sys.dont_write_bytecode=True
 from pathlib import Path
 from collections import defaultdict,Counter
 import bpy
+from mathutils import Vector
 import numpy as np
 import os
 if os.environ.get('BLENDER_PILLOW_PATH'):
@@ -101,9 +102,9 @@ for o in sc.objects:
     scene_objs.append((o,c))
     part=o
     botanical=any(material_id(s.material).startswith('fern-') for s in o.material_slots)
-    featured=botanical or mid.startswith('washer-')
+    featured=botanical or o.get("Pantry item") or mid.startswith(('washer-','weiyi-','library-','evedal-','aesop-'))
     while part is not None:
-        if any(tag in part.name.lower() for tag in ('embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','my5','magic keyboard','magic trackpad')):
+        if any(tag in part.name.lower() for tag in ('妆台 · ','藏格 · ','sackit','atelier','公牛','意式咖啡机','at-lp120','ls3/5a','panthella','friheten','猫 · ','embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','my5','magic keyboard','magic trackpad')):
             featured=True;break
         part=part.parent
     if o.type=='CURVE':
@@ -140,6 +141,9 @@ for o in sc.objects:
         if mid=='studio-wallpaper' or botanical or mid=='maruni-oak':cap=n
         if '盘编' in o.name:cap=14500
         if '滴孔' in o.name:cap=4000
+        if '频闪测速标' in o.name:cap=5000
+        if mid.startswith(('library-','weiyi-','evedal-')):cap=n
+        if 'SACKit' in o.name:cap=n
         if n>cap*1.22:
             dec=o.modifiers.new('reduce','DECIMATE')
             dec.ratio=cap/n
@@ -179,6 +183,10 @@ finishes.update({'ApplianceGlass':(.15,.025,1.),'ApplianceEnamel':(.28,.055,1.),
     'Stainless':(.307,.975,1.),'Aluminium':(.31,.83,1.),'BlackGlass':(.175,.06,1.),'Optics':(.075,.52,1.),'Ports':(.41,.14,1.)})
 kind.update({'k16-white-glass':'ApplianceGlass','k16-white-enamel':'ApplianceEnamel','k16-appliance-controls':'Controls',
     'k16-brushed-sink':'Stainless','display-aluminium':'Aluminium','display-border':'BlackGlass','display-optics':'Optics','display-i-o':'Ports'})
+finishes.update({'Smoke':(.088,.085,.245),'Opal':(.33,0,1)})
+kind.update({'evedal-smoke':'Smoke','evedal-opal':'Opal','evedal-wood':'Oak','evedal-brass':'Brushed','evedal-base':'Gloss'})
+kind.update({'pantry-amber':'Glass','panthella-opal':'Opal','lens':'Downlight'})
+finishes['Downlight']=(.25,0,1.)
 texnames['Papers']='papers'
 texnames['Stainless']='hairline'
 texnames['Quartz']='crystal_grain'
@@ -237,7 +245,7 @@ def surface(m):
     if f in ('Earthenware','Corian','Tile'):
         co=m.diffuse_color[:3]
         finishes[f]=(float(m.roughness),float(m.metallic),1.)
-    if mid=='maruni-oak' or mid.startswith('fern-'):co=m.diffuse_color[:3]
+    if mid=='maruni-oak' or mid.startswith(('fern-','evedal-')):co=m.diffuse_color[:3]
     if f=='Oak':co=(np.asarray(co)*1.23).clip(0,1)
     if f=='Table':co=[.79,.58,.37]
     if f in ('Textile','Wool','Velvet','Loop','Fur'):co=(np.asarray(co)*1.23).clip(0,1)
@@ -595,7 +603,7 @@ def shadow_volume():
     for name,mats in groups.items():
         if name in controls:continue
         for f,parts in mats.items():
-            if finishes[f][2]<1 or f in ('Light','Floor'):continue
+            if finishes[f][2]<1 or f in ('Light','Opal','Floor'):continue
             for a in parts:
                 opaque.append(a[:,:3])
     v=np.concatenate(opaque).reshape(-1,3,3)
@@ -667,6 +675,71 @@ def ambient(v,g,f,faces):
     # Shadows from soft reflected daylight, with a little warm bounce.
     v[ids,6:9]*=1.-(1.-occlusion[:,None])*np.array([.96,1.,1.035])
 
+# A one-byte light field captures the installed sources at the geometry itself.
+# It stays inside the encrypted model. No lamp layout is shipped in the JS.
+light_sources=[]
+for obj in bpy.data.objects:
+    if obj.type=='LIGHT' and '深杯' in obj.name and obj.data.type=='SPOT':
+        source=axis@np.asarray(obj.matrix_world.translation)
+        # Evening collections are not evaluated in the day scene.
+        if not np.any(source):source=axis@np.asarray(obj.location)
+        source[1]-=.086
+        gain=min(1.,obj.data.energy/50.5)
+        light_sources.append(('cone',source,0,0,gain))
+print('LIGHT FIELD',len(light_sources),'recessed',flush=True)
+assert len(light_sources)>=50
+for obj,_ in scene_objs:
+    mid=material_id(obj.active_material)
+    if mid not in ('strip','task','loggia-3500','coves14'):continue
+    pts=np.asarray([axis@np.asarray(obj.matrix_world@Vector(v)) for v in obj.bound_box])
+    length=np.ptp(pts,axis=0);i=length.argmax()
+    if length[i]<.12:continue
+    p=pts.mean(0); is_cove=p[1]>2.6 or mid in ('coves14','loggia-3500')
+    light_sources.append(('cove' if is_cove else 'task',p,i,length[i]/2,1.))
+for pos,power in [((5.658,1.318,-4.14),.56),((1.77,.49,5.815),.27),((4.585,.62,5.68),.27),((-4.395,.61,-5.814),.35),
+                  ((1.89,1.82,3.09),.22),((3.28,1.82,3.09),.22),((-2.02,2.32,-3.962),.29)]:
+    light_sources.append(('lamp',np.array(pos),0,0,power))
+print('LIGHT FIELD',len(light_sources),'total')
+def indirect(v,g):
+    p=v[:,:3]+np.asarray(origins.get(g,0.),dtype=np.float32)
+    n=v[:,3:6]
+    a=np.zeros(len(v),np.float32)
+    lo=p.min(0);hi=p.max(0)
+    for typ,at,i,half,power in light_sources:
+        reach={'cone':3.1,'task':.85,'cove':1.1,'lamp':1.9}[typ]
+        ext=np.full(3,reach);ext[i]+=half
+        if (at+ext<lo).any() or (at-ext>hi).any():continue
+        mask=(np.abs(p[:,0]-at[0])<ext[0])&(np.abs(p[:,1]-at[1])<ext[1])&(np.abs(p[:,2]-at[2])<ext[2])
+        if typ=='cone':
+            mask&=(p[:,1]<at[1])&((p[:,0]-at[0])**2+(p[:,2]-at[2])**2<(.9*(at[1]-p[:,1])+.23)**2)
+        j=np.flatnonzero(mask)
+        if not j.size:continue
+        ray=at.astype('f')-p[j]
+        if half:ray[:,i]-=np.clip(ray[:,i],-half,half)
+        dist2=(ray*ray).sum(1);d=np.sqrt(dist2+.00002)
+        lam=np.maximum(0,(n[j]*ray).sum(1)/d)
+        if typ=='cone':
+            cone=np.clip((ray[:,1]/d-.764)/.216,0.,1.)
+            cone=cone*cone*(3.-2.*cone)
+            q=power*cone*(.12+.88*lam)*2.06/(1.54+dist2)
+            # Occlude direct downlight using the same static BVH as daylight.
+            if g not in controls:
+                ids=np.flatnonzero(q>.04)
+                if len(ids):
+                    r=ray[ids];t=d[ids]
+                    coords=p[j[ids]]+n[j[ids]]*.009
+                    shadow=np.fromiter((volume.ray_cast(x,y,z)[3] is not None for x,y,z in zip(coords.tolist(),r.tolist(),(t-.072).tolist())),bool,len(ids))
+                    q[ids[shadow]]*=.18
+        elif typ=='cove':
+            q=(.38+.62*lam)*1.5*np.exp(-4.6*d)
+        elif typ=='task':
+            q=(.24+.76*lam)*1.72*np.exp(-4.75*d)
+            if i!=1:q*=np.clip(.84+ray[:,1]*4.,.18,1.)
+        else:
+            q=power*(.23+.77*lam)*.46/(.084+dist2)
+        a[j]+=q*np.clip((reach-d)/(.18*reach),0,1)
+    return np.rint(np.clip(a/3.,0,1)*255).astype(np.uint8)
+
 texture={};materials={}
 def matidx(f):
     if f in materials:return materials[f]
@@ -691,6 +764,7 @@ def matidx(f):
         img=push('images',dict(bufferView=store(roughness),mimeType='image/jpeg'))
         m['normalTexture']=dict(index=push('textures',dict(sampler=sampler,source=img)),scale=1.)
     if alpha<1:m['alphaMode']='BLEND'
+    if f=='Opal':m['emissiveFactor']=[1.,.77,.48]
     if f=='Light':m['emissiveFactor']=[1.,.8,.52]
     materials[f]=push('materials',m)
     return materials[f]
@@ -724,6 +798,7 @@ for g,mats in sorted(groups.items()):
         color=np.full((len(v),4),peak,np.uint16 if f=='Desktop' else np.uint8)
         color[:,:3]=np.rint(peak*np.clip(v[:,6:9],0,1))
         attrs=dict(POSITION=acc(v[:,:3],5126,3,True),NORMAL=acc(norm,5126,3),COLOR_0=acc(color,5123 if f=='Desktop' else 5121,4))
+        attrs['_LAMP']=acc(indirect(v,g),5121,1)
         if f in texnames:attrs['TEXCOORD_0']=acc(v[:,9:],5126,2)
         prim=dict(attributes=attrs,material=matidx(f),indices=acc(faces.ravel(),5123 if len(v)<=65535 else 5125,1))
         node=dict(mesh=push('meshes',dict(primitives=[prim])))

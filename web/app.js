@@ -16,6 +16,11 @@ const b64=s=>{
  for(let i=0;i<t.length;i++)arr[i]=t.charCodeAt(i)
  return arr
 }
+let night=false,refreshLight=null
+function setNight(value){
+ night=!!value
+ refreshLight?.()
+}
 async function open(){
  let k
  if(SITE){
@@ -90,6 +95,43 @@ function viewer(model,{rooms,nav}){
      for(let i=0;i<pos.count;i+=Math.max(1,Math.floor(pos.count/1100)))dots.push(new V().fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld))
    }
  })
+ // Read the local irradiance baked from the actual fixtures, independent of
+ // the key light. Switching modes doesn't recompile shaders, move doors or reset the eye.
+ const evening={value:0},lit=new Set()
+ model.traverse(o=>{
+   if(!o.isMesh||!o.material.isMeshStandardMaterial||lit.has(o.material))return
+   const m=o.material
+   lit.add(m)
+   if(!o.geometry.getAttribute('_lamp'))return
+   m.onBeforeCompile=shader=>{
+     shader.uniforms.evening=evening
+     shader.vertexShader='attribute float _lamp; varying float localLight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n localLight=_lamp;')
+     shader.fragmentShader='uniform float evening; varying float localLight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+       vec3 pool=3.0*localLight*evening*vec3(1.0,.705,.448);
+       outgoingLight+=pool*(diffuseColor.rgb*(1.0-.81*metalnessFactor)+vec3(.022)*metalnessFactor);
+       #include <opaque_fragment>
+     `)
+   }
+   m.customProgramCacheKey=()=>'installed'
+ })
+ const dim=new T.Color(.017,.024,.042),dusk=new T.Color(.011,.022,.059)
+ refreshLight=()=>{
+   evening.value=night?1:0
+   sun.intensity=night?.083:walk?1.35:1.95
+   sun.color.setHex(night?0x98bcff:0xfff1da)
+   light.color.setHex(night?0xffe0c1:0xfffaff)
+   light.groundColor.setHex(night?0xf3c39d:0xffe3c5)
+   light.intensity=night?.37:walk?1.17:.97
+   scene.environmentIntensity=night?.095:walk?.355:.32
+   scene.background=night?(walk?dusk:dim):(walk?bright:pale)
+   for(const m of lit){
+     if(m.name==='Light'){m.emissiveIntensity=night?5.2:2.1;m.emissive.setRGB(1,night?.675:.8,night?.36:.52)}
+     if(m.name==='Downlight'){m.emissive.setRGB(1,.72,.47);m.emissiveIntensity=night?6:0}
+     if(m.name==='Opal'){m.emissiveIntensity=night?2.05:.25;m.emissive.setRGB(1,.685,.393)}
+     if(m.name==='Display'){m.emissiveMap=m.map;m.emissive.setRGB(1,.89,.76);m.emissiveIntensity=night?.29:0}
+   }
+   gl.shadowMap.needsUpdate=true;redraw()
+ }
  const reflect=makeMirrors(gl,scene,model,touch)
  const floorShadow=new T.Mesh(new T.PlaneGeometry(100,100),new T.ShadowMaterial({color:0x75604b,opacity:.075}))
  floorShadow.rotation.x=-PI/2;floorShadow.position.y=new T.Box3().setFromObject(model).min.y-.025
@@ -108,6 +150,9 @@ function viewer(model,{rooms,nav}){
    if(g.userData.slide)g.position.copy(d.from).addScaledVector(new V(...g.userData.slide),t)
    else g.rotation.y=g.userData.openAngle*t
    g.updateMatrixWorld(true)
+   d.c=Math.cos(g.rotation.y);d.s=Math.sin(g.rotation.y)
+   d.automatic=g.name!=='Entry'&&!g.name.startsWith('Fit')
+   d.radius=Math.hypot(Math.max(-d.box.min.x,d.box.max.x)+.095,Math.max(-d.box.min.z,d.box.max.z)+.095)
    gl.shadowMap.needsUpdate=true
  }
  function frame(now){
@@ -124,41 +169,74 @@ function viewer(model,{rooms,nav}){
      yaw+=(value('ArrowRight')-value('ArrowLeft'))*dt*1.45
      pitch=clamp(pitch+(value('KeyE')-value('KeyQ'))*dt,-1.43,1.43)
      if(a||b){destination=null;const m=speed/Math.hypot(a,b);go((a*Math.cos(yaw)-b*Math.sin(yaw))*m,(a*Math.sin(yaw)+b*Math.cos(yaw))*m)}
-     if(destination){
-       const x=destination.x-eye.position.x,z=destination.z-eye.position.z,dist=Math.hypot(x,z),s=Math.min(dist,speed*1.55)/dist
-       if(dist<.04||!go(x*s,z*s))destination=null
-     }
+     if(destination)followPath(speed*1.55)
      if(keys.size||destination)redraw()
      view()
    }
    reflect(camera,walk,dirty)
    draw(scene,camera,dirty)
  }
- function go(dx,dz){
-   const p=eye.position, count=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.027))
-   const startX=p.x,startZ=p.z
-   for(let step=0;step<count;step++){
-     const [x,z]=grid.move(p.x,p.z,dx/count,dz/count)
-     let blocked=false
-     for(const d of gates){
-       const {g,box:b}=d, u=x-g.position.x,v=z-g.position.z
-       if(u*u+v*v>2)continue
-       const c=Math.cos(g.rotation.y),s=Math.sin(g.rotation.y)
-       const proximity=(dx,dz)=>{
-         const x=dx*c-dz*s,z=dx*s+dz*c
-         return Math.hypot(Math.max(0,b.min.x-x,x-b.max.x),Math.max(0,b.min.z-z,z-b.max.z))
-       }
-       const distance=proximity(u,v)
-       if(distance<.095&&distance<proximity(p.x-g.position.x,p.z-g.position.z)){
-         if(!d.to&&g.name!=='Entry'&&!g.name.startsWith('Fit')){d.to=1;redraw()}
-         blocked=true;break
-       }
+ // Navigation and doors. Speculative probes never change a door's state.
+ let waitingForDoor=false
+ function passDoors(x,z,X,Z,action){
+   for(const d of gates){
+     const {g,c,s,box:b,radius:r}=d
+     if(action==='plan'&&d.automatic&&d.u<1)continue
+     const u=x-g.position.x,v=z-g.position.z,U=X-g.position.x,V=Z-g.position.z
+     if(Math.min(u,U)>r||Math.max(u,U)<-r||Math.min(v,V)>r||Math.max(v,V)<-r)continue
+     // Segment against an expanded door in its moving local coordinate system.
+     const a=u*c-v*s,h=u*s+v*c,A=U*c-V*s,H=U*s+V*c
+     const l=b.min.x-.095,k=b.max.x+.095,m=b.min.z-.095,n=b.max.z+.095
+     if(Math.min(a,A)>=k||Math.max(a,A)<=l||Math.min(h,H)>=n||Math.max(h,H)<=m)continue
+     if(a>l&&a<k&&h>m&&h<n){
+       // An animated leaf may have swept into the viewer. Let them back out.
+       if(Math.min(A-l,k-A,H-m,n-H)<Math.min(a-l,k-a,h-m,n-h))continue
+     }else if(a!==A&&h!==H){
+       const t1=(l-a)/(A-a),t2=(k-a)/(A-a),t3=(m-h)/(H-h),t4=(n-h)/(H-h)
+       if(Math.max(Math.min(t1,t2),Math.min(t3,t4))>Math.min(Math.max(t1,t2),Math.max(t3,t4)))continue
      }
-     if(blocked)break
-     p.set(x,eyeHeight,z)
+     if(action===true&&d.automatic&&(d.u<1||!d.to)){
+       d.to=1;waitingForDoor=true;redraw();return 'wait'
+     }
+     return false
    }
-   return Math.hypot(p.x-startX,p.z-startZ)>.0002
+   return true
  }
+ function go(dx,dz,slide=true){
+   const p=eye.position
+   if(slide)destination=null
+   waitingForDoor=false
+   const [x,z]=grid.move(p.x,p.z,dx,dz,passDoors,slide)
+   const distance=Math.hypot(x-p.x,z-p.z)
+   p.set(x,eyeHeight,z)
+   return distance
+ }
+ function walkTo(x,z,retries=1){
+   const path=grid.route(eye.position.x,eye.position.z,x,z,passDoors)
+   destination=path.length?{x,z,path,retries}:null
+   redraw()
+ }
+ function followPath(budget){
+   while(destination&&budget>1e-6){
+     const {path,x,z,retries}=destination
+     const dx=path[0][0]-eye.position.x,dz=path[0][1]-eye.position.z
+     const dist=Math.hypot(dx,dz),step=Math.min(budget,dist)
+     if(dist>1e-7){
+       const moved=go(dx*step/dist,dz*step/dist,false)
+       if(waitingForDoor)return
+       if(moved+1e-7<step){
+         destination=null
+         if(retries)walkTo(x,z,retries-1)
+         return
+       }
+       budget-=step
+     }
+     if(dist>step)break
+     path.shift()
+     if(!path.length)destination=null
+   }
+ }
+ // End navigation and doors.
  // Cap the long edge field, including ultrawides. Shorter edges are
  // derived from the actual viewport, without vertical correction or warping.
  function lens(long,aspect){
@@ -318,8 +396,7 @@ function viewer(model,{rooms,nav}){
    camera=walk?eye:flat?ortho:orbit
    controls.object=flat?ortho:orbit
    roof.visible=upper.visible=walk;floorShadow.visible=!walk
-   sun.intensity=walk?1.35:1.95;light.intensity=walk?1.17:.97;scene.environmentIntensity=walk?.355:.32
-   scene.background=walk?bright:pale
+   refreshLight()
    gl.shadowMap.needsUpdate=true
    for(const d of gates){
      const fit=d.g.name.startsWith('Fit')
@@ -373,7 +450,7 @@ function viewer(model,{rooms,nav}){
        enter(n,true);lastTap=null
      }else lastTap={t,x:e.clientX,y:e.clientY}
    }else if(hit.point.y<.12){
-     destination=hit.point;redraw()
+     walkTo(hit.point.x,hit.point.z)
    }
  }
  const distance=()=>{const [a,b]=pointers.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
@@ -450,3 +527,35 @@ function viewer(model,{rooms,nav}){
  mode(false)
  state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
 }
+
+// Day/night control. Keep the scene and the current camera independent.
+{
+ const button=$('#night'), preference='lighting.night'
+ let enabled=false
+ try{enabled=localStorage.getItem(preference)==='1'}catch{}
+ function applyNight(){
+   setNight(enabled)
+   button.setAttribute('aria-pressed',String(enabled))
+   button.title=enabled?'切换到白天 · N':'切换到夜晚 · N'
+   document.body.classList.toggle('night',enabled)
+   $('meta[name="theme-color"]').content=enabled?'#191b20':'#f2f1ed'
+ }
+ function toggleNight(){
+   enabled=!enabled
+   applyNight()
+   try{localStorage.setItem(preference,enabled?'1':'0')}catch{}
+ }
+ applyNight()
+ button.addEventListener('click',()=>{
+   if(!list.hidden)chooser.click()
+   toggleNight()
+ })
+ // N is also available while the browser has the pointer locked.
+ window.addEventListener('keydown',e=>{
+   if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.code!=='KeyN')return
+   if(!document.body.classList.contains('ready'))return
+   e.preventDefault()
+   toggleNight()
+ })
+}
+// End day/night control.

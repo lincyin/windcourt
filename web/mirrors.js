@@ -31,7 +31,9 @@ function covered(mesh,origin,normal){
   return false
 }
 
-// Match broad vertical faces, including separate leaves of a mirror cabinet.
+// Include inclined tabletop discs as well as large vertical cabinet mirrors.
+ // Thin circular faces use the stored shading normal, since the short outer
+ // edges of their triangle fans are sensitive to position quantization.
 // All coordinates are obtained from the loaded scene, including quantization.
 function mirrorFaces(model){
   const groups=[], opaque=[]
@@ -42,12 +44,19 @@ function mirrorFaces(model){
       if(!mesh.material.transparent)opaque.push(mesh)
       return
     }
-    const {index,attributes:{position}}=mesh.geometry
+    const {index,attributes:{position,normal}}=mesh.geometry
+    const worldNormal=new T.Matrix3().getNormalMatrix(mesh.matrixWorld)
+    const axis=i=>new V().fromBufferAttribute(normal,index?index.getX(i):i).applyMatrix3(worldNormal).normalize()
     const point=i=>new V().fromBufferAttribute(position,index?index.getX(i):i).applyMatrix4(mesh.matrixWorld)
     for(let i=0;i<(index||position).count;i+=3){
       const a=point(i), b=point(i+1), c=point(i+2)
       const t=new T.Triangle(a,b,c), n=t.getNormal(new V())
-      if(Math.abs(n.y)>.01||t.getArea()<.003)continue
+      if(Math.abs(n.y)>.01||t.getArea()<.003){
+        if(t.getArea()<.00000015||!normal)continue
+        const dir=axis(i)
+        if(dir.y<.06||dir.y>.8||dir.dot(axis(i+1))<.99996||dir.dot(axis(i+2))<.99996)continue
+        n.copy(dir)
+      }
       const d=a.dot(n)
       let face=groups.find(f=>f.n.dot(n)>.99999&&Math.abs(f.d-f.n.dot(a))<.001)
       if(!face)groups.push(face={n,d,verts:[],area:0})
@@ -56,7 +65,7 @@ function mirrorFaces(model){
     }
   })
   return groups.filter(f=>{
-    if(f.area<.06)return false
+    if(f.area<.021)return false
     const {verts,n}=f
     f.box=new T.Box3().setFromPoints(verts)
     f.mid=f.box.getCenter(new V())
@@ -82,7 +91,17 @@ function mirrorFaces(model){
 export function makeMirrors(gl,scene,model,touch){
   const faces=mirrorFaces(model)
   if(!faces.length)return ()=>{}
-  const target=new T.WebGLRenderTarget(1,1,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
+  const large=faces.filter(f=>f.area>=.06),small=faces.filter(f=>f.area<.06)
+ const mirrors=[large,small].filter(group=>group.length).map(group=>makePass(gl,scene,group,touch))
+ return (camera,walk,interacting)=>{
+   const changed=gl.shadowMap.needsUpdate
+   for(const mirror of mirrors)mirror.surface.visible=false
+   for(const mirror of mirrors)mirror.run(camera,walk,interacting,changed)
+   for(const mirror of mirrors)mirror.surface.visible=mirror.active
+ }
+}
+function makePass(gl,scene,faces,touch){
+ const target=new T.WebGLRenderTarget(1,1,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
   const surface=new T.Mesh(faces[0].geometry,new T.ShaderMaterial({
     uniforms:{reflected:{value:target.texture}},
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-3,
@@ -105,9 +124,11 @@ export function makeMirrors(gl,scene,model,touch){
   scene.add(surface)
   const virtual=new T.PerspectiveCamera(),frustum=new T.Frustum(),matrix=new T.Matrix4(),eye=new V(),lastEye=new V()
   let lastFace=null
-  return function reflect(camera,walk,interacting){
-    surface.visible=false
-    if(gl.shadowMap.needsUpdate)lastFace=null
+  const pass={surface,active:false,run:reflect}
+  return pass
+  function reflect(camera,walk,interacting,changed){
+    pass.active=false
+    if(changed)lastFace=null
     if(!walk||!camera.isPerspectiveCamera)return
     camera.getWorldPosition(eye)
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
@@ -123,7 +144,7 @@ export function makeMirrors(gl,scene,model,touch){
     // camera rotation always reuses it. During motion tolerate a small step.
     if(face!==lastFace||eye.distanceToSquared(lastEye)>(interacting?(touch?.0025:.0004):1e-10)){
       const {n,d,right,up,left,bottom,width,height}=face
-      const scale=Math.min(gl.capabilities.maxTextureSize,touch?640:1152)/Math.max(width,height)
+      const scale=Math.min(gl.capabilities.maxTextureSize,face.area<.06?(touch?176:320):(touch?640:1152))/Math.max(width,height)
       target.setSize(Math.ceil(width*scale),Math.ceil(height*scale))
       const distance=eye.dot(n)-d
       virtual.position.copy(eye).addScaledVector(n,-2*distance)
@@ -147,6 +168,6 @@ export function makeMirrors(gl,scene,model,touch){
       lastFace=face;lastEye.copy(eye)
       surface.geometry=face.geometry
     }
-    surface.visible=true
+    pass.active=true
   }
 }

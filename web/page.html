@@ -27,11 +27,23 @@ button:focus-visible{outline:2px solid #6d806b;outline-offset:1px}
 button svg{height:21px;width:21px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
 #enter{padding:0 10px 0 12px}#choose{margin-left:-5px}#choose svg{width:17px;transition:transform .16s ease}
 #choose[aria-expanded=true] svg{transform:rotate(180deg)}
+#night{position:relative;margin-left:7px}
+#night::before{content:"";position:absolute;left:-5px;width:1px;height:18px;background:var(--line)}
+#night[aria-pressed=false] .moon,#night[aria-pressed=true] .sun{display:none}
+@media(max-width:305px){#label{display:none}#enter{padding:0}}
 #rooms{position:absolute;bottom:calc(100% + 10px);width:min(291px,90vw);display:grid;grid-template-columns:repeat(3,1fr);border-radius:19px;max-height:calc(100dvh - 115px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;padding:6px}
 #rooms button{border-radius:13px}
 @media(hover:hover) and (pointer:fine){button:hover{background:#eeede9}}
 button:active{background:#e3e1d9}
 button[aria-pressed=true],#rooms [aria-current=true]{background:#32332f;color:#fff}
+body.night{--line:#ffffff30;color:#f5f1e9;background:#191b20}
+body.night :is(nav,#rooms,#help){background:#26272bf5;border-color:#ffffff1a;color:#f5f1e9}
+body.night #state{color:#f5f1e9}
+body.night button:focus-visible{outline-color:#efca91}
+@media(hover:hover) and (pointer:fine){body.night button:hover{background:#ffffff1c}}
+body.night button:active{background:#ffffff2b}
+body.night button[aria-pressed=true],body.night #rooms [aria-current=true]{background:#f5f1e9;color:#252629}
+body.night #night[aria-pressed=true]{background:#f8cb801a;color:#ffda9f}
 #help{position:absolute;bottom:calc(100% + 11px);white-space:nowrap;font-size:12px;letter-spacing:.06em;background:#fffefbea;color:#484943;padding:7px 14px;border-radius:24px;transition:opacity .25s;pointer-events:none;opacity:0}
 #help.show{opacity:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}#state:empty:after{animation:none}}
@@ -47,11 +59,12 @@ body.looking #help{bottom:8px}
 <aside hidden>
 <div id="help" role="status"></div>
 <div id="rooms" role="group" aria-label="选择房间" hidden></div>
-<nav aria-label="切换视角">
+<nav aria-label="视角与灯光">
 <button id="all" aria-label="全屋，重置视角" title="全屋 · 重置视角"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg></button>
 <button id="plan" aria-label="平面俯视" title="平面俯视"><svg viewBox="0 0 24 24"><path d="M3 14V3h18v18h-7m-5 0H3v-3m0-8h7v4m0-4h4m4 0h3"/></svg></button>
 <button id="enter" title="进入室内" aria-label="进入室内"><svg viewBox="0 0 24 24"><circle cx="13.5" cy="4" r="2"/><path d="m5 13 2-4 4-1.4c2-.6 2.5.8 3.5 2.4l1 1.5 4 1.1M11.5 8l-1.3 6 4.2 2.9L16 22m-6-8-1 4-4 3"/></svg><span id="label">漫游</span></button>
 <button id="choose" aria-label="选择房间" aria-controls="rooms" aria-expanded="false" title="选择房间"><svg viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></svg></button>
+<button id="night" type="button" aria-label="夜晚模式" aria-pressed="false" aria-keyshortcuts="N" title="切换到夜晚 · N"><svg aria-hidden="true" viewBox="0 0 24 24"><g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g><path class="moon" d="M20.9 14.7A9.2 9.2 0 0 1 9.3 3.1a9.1 9.1 0 1 0 11.6 11.6Z"/></svg></button>
 </nav>
 </aside>
 <script>/* viewer */</script>

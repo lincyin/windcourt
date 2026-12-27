@@ -1,9 +1,11 @@
 # windcourt
 
-Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points. The current model is revision 18.
+Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points. The current model is revision 19.
 
 ## Controls
 
+- **Day and night** — Use the sun or moon button, or press N while walking. The viewer restores your last choice on this device. The night setting uses a light field sampled from the recessed lights, strips and lamps during export.
+- **Obstacles** — Walk at an angle to slide along an edge. When a nearby gap is available, the viewer can skirt a small obstruction. Click or tap a clear spot on the floor to follow a route around larger objects. Movement keys interrupt the route.
 - **Overview** — Drag to orbit, scroll or pinch to zoom, and double-click a room to enter it.
 - **Walk** — Move the mouse to look around and use WASD or the arrow keys to walk. Aim the center dot at a door or cabinet and click to open it. Click the floor to walk there.
 - **Release the cursor** — Press Esc once to keep your position and use the room menu. Click the scene to resume mouse look or press Esc again to return to the overview. Browsers without pointer lock support drag controls.
