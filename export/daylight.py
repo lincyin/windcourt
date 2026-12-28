@@ -114,7 +114,7 @@ def emit(a,channel=None,switch=None):
  e2=ln(u)**2+ln(v)**2
  center=x-Q
  dist2=dot(center,center)
- cutoff=min(8.,3.65+math.sqrt(e2)) if day else (3.7 if ceiling else min(4.,1.05+math.sqrt(e2)+math.sqrt(power)*.59))
+ cutoff=min(8.,3.65+math.sqrt(e2)) if day else (3.7 if ceiling else min(4.,1.05+math.sqrt(e2)+math.sqrt(a.get('budget',power))*.59))
  ok=(dist2<cutoff**2)&(dot(N,center)>-np.sqrt(e2))
  if day:ok=(dist2<9.5**2)&(dot(N,center)>-np.sqrt(e2))
  if not point:ok&=dot(center,aim)<.02
@@ -160,8 +160,22 @@ else:
   emit(a,1 if k==0 else 2 if k==1 else 0);log('sky',k)
  np.save(raw,data)
 data[:,3:]=0
+# Sample the full illuminated height in the diffuse bake. One on/off
+# channel, a single total power budget and no extra runtime lights.
+limits={k:(min(p[sl,1].min() for code,sl in fixed_diffusers if code==k),
+           max(p[sl,1].max() for code,sl in fixed_diffusers if code==k)) for k in (59,60)}
 for k,a in sources:
- emit(a,switch=aliases.get(str(k),k))
+ if k in limits:
+  assert a['type']=='POINT'
+  bottom,top=limits[k]
+  heights=(.18,.32,.68,.82) if k==59 else np.linspace(.14,.86,7)
+  count_lamps=len(heights)
+  for t in heights:
+   sample=dict(a,p=[a['p'][0],bottom+(top-bottom)*t,a['p'][2]],energy=a['energy']/count_lamps,budget=a['energy']*2**a['exposure'])
+   emit(sample,switch=k)
+  log('distributed glow',k,bottom,top,count_lamps)
+ else:
+  emit(a,switch=aliases.get(str(k),k))
  if k%16==0:log('fixture',k)
 expected={code for room in config['rooms'] for code,_ in room}
 assert expected==set(np.flatnonzero(direct.max(axis=0)>1.e-6)), 'Lamp with no direct contribution'
@@ -278,8 +292,8 @@ for material,box in [('Corian',(-4.0,-2.34,.68,.842,-.336,.146)),
  log('continuous deck',material,len(ids),peak)
 log('spatial filter')
 switch,share=circuits.encode(components,p,jobs,index,sources,aliases,log)
-# A paper lantern's bottom edge may be closer to the bedside lamp than
-# to the point source inside the lantern. Keep the whole shade on one switch.
+# Even at the edge nearest a competing source, each folded or
+# cylindrical shade must stay on its own switch.
 assert {k for k,_ in fixed_diffusers}=={59,60}
 for k,sl in fixed_diffusers:
  switch[sl]=[k,0,0,0]

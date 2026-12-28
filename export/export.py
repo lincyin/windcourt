@@ -102,7 +102,7 @@ for o in sc.objects:
     scene_objs.append((o,c))
     part=o
     botanical=any(material_id(s.material).startswith('fern-') for s in o.material_slots)
-    featured=botanical or mid.startswith('lamp27-') or o.get("Pantry item") or mid.startswith(('washer-','weiyi-','library-','evedal-','aesop-'))
+    featured=botanical or mid.startswith('lamp28-') or o.name.startswith(('Chimera · ','Hashira · ')) or o.get("Pantry item") or mid.startswith(('washer-','weiyi-','library-','evedal-','aesop-'))
     while part is not None:
         if any(tag in part.name.lower() for tag in ('homepod 2','妆台 · ','藏格 · ','sackit','atelier','公牛','意式咖啡机','at-lp120','ls3/5a','panthella','friheten','猫 · ','embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','my5','magic keyboard','magic trackpad')):
             featured=True;break
@@ -150,7 +150,7 @@ for o in sc.objects:
         if c in ('3.2','3.3'):cap=1200
         if c.startswith('1.') or c in ('4.2','2.1','2.4','3.1','7.2','5.5','11.1'):cap=n
         if featured:cap=min(n,7600 if n>16000 else n)
-        if mid.startswith('lamp27-') or mid=='studio-wallpaper' or botanical or mid=='maruni-oak':cap=n
+        if mid.startswith('lamp28-') or mid=='studio-wallpaper' or botanical or mid=='maruni-oak':cap=n
         if '盘编' in o.name:cap=14500
         if '滴孔' in o.name:cap=4000
         if '频闪测速标' in o.name:cap=5000
@@ -213,17 +213,32 @@ kind.update({'homepod-knit':'Acoustic','homepod-glass':'ApplianceGlass','homepod
 kind.update({'evedal-smoke':'Smoke','evedal-opal':'Opal','evedal-wood':'Oak','evedal-brass':'Brushed','evedal-base':'Gloss'})
 kind.update({'pantry-amber':'Glass','panthella-opal':'Opal','lens':'Downlight'})
 finishes['Downlight']=(.25,0,1.)
-# Keep the shade's modeled relief. Only fine fibres and light falloff are texture maps.
-kind.update({'lamp27-opal':'Washi','lamp27-bulb':'ReadingLight',
-             'lamp27-petrol':'Satin','lamp27-ink':'Matte','lamp27-enamel':'Satin',
-             'lamp27-bamboo':'Matte'})
-finishes.update(Washi=(.78,0,1.),ReadingLight=(.36,0,1.))
-texnames['Washi']='washi'
+# Thin shades use distinct textures while sharing the viewer's Opal material
+# semantics. Both glow and bounced light are gated by the same fixture channel.
+kind.update({'lamp28-linen':'Hashira','lamp28-opal':'Chimera',
+             'lamp28-ash':'DarkAsh','lamp28-enamel':'Satin',
+             'lamp28-seam':'Matte','lamp28-ink':'Matte'})
+diffusers={'Hashira':59,'Chimera':60}
+finishes.update(Hashira=(.84,0,1.),Chimera=(.42,0,1.),DarkAsh=(.57,0,1.))
+texnames.update(Hashira='linen-glow',Chimera='opal-glow',DarkAsh='ash')
 floor_lights={int(o['WC Circuit']):o.evaluated_get(deps) for o in sc.objects
               if o.type=='LIGHT' and 'WC Circuit' in o}
 assert set(floor_lights)=={59,60}
 def lamp_position(code):
     return axis@np.asarray(floor_lights[code].matrix_world.translation)
+
+# Use the whole shade's height, even if it spans multiple surface patches.
+intervals={}
+shade_rotation={}
+for key,code in diffusers.items():
+    bounds=[(o.matrix_world@Vector(v)).z for o,_ in scene_objs
+            if any(kind.get(material_id(slot.material))==key for slot in o.material_slots)
+            for v in o.bound_box]
+    bottom,top=min(bounds),max(bounds)
+    assert top-bottom>.5
+    intervals[code]=(bottom,top)
+    shade_rotation[code]=floor_lights[code].parent.matrix_world.to_euler().z
+    print('LUMINAIRE',key,bottom,top,lamp_position(code),flush=True)
 
 texnames.update(Folio='folio',BlackBoard='blackwood')
 texnames['Papers']='papers'
@@ -459,14 +474,19 @@ for obj,c in scene_objs:
                         u,v=get(me.uv_layers['UV'].data,'uv',2)[idx].T*(.62/scale)
                     else:
                         u,v=(x+.30*y-.61*z)/scale,(y+.94*z+.23*x)/scale
-                elif f=='Washi':
-                    # Cylindrical unwrap. Lift U on triangles crossing the back seam.
-                    cx,cy,cz=(lo+hi)*.5
-                    u=(np.arctan2(z-cz,x-cx)/math.tau+.5).reshape(-1,3)
-                    u+=((np.ptp(u,axis=1)>.5)[:,None] & (u<.5))
-                    u=u.ravel()
-                    v=np.clip((hi[1]-y)/(hi[1]-lo[1]),.001,.999)
-                    global_washi=(hi[1],lo[1],lamp_position(60)[1])
+                elif f in diffusers or f=='DarkAsh':
+                    # Wrap natural linen around the cylinder. The Chimera's
+                    # concave folded screen uses facing angle instead.
+                    code=diffusers.get(f,59)
+                    cx,_,cz=lamp_position(code)
+                    if f=='Chimera':
+                        u=.5+.49*(.8*n[:,0]+.6*n[:,2])
+                    else:
+                        u=(np.arctan2(z-cz,x-cx)/math.tau+.5).reshape(-1,3)
+                        u+=((np.ptp(u,axis=1)>.5)[:,None] & (u<.5))
+                        u=u.ravel()
+                    bottom,top=intervals[code] if f in diffusers else (lo[1],hi[1])
+                    v=np.clip((top-y)/max(.0001,top-bottom),.001,.999)
                 elif f=='FlutedGlass':u,v=hor/.012,y/2
                 else:
                     assert f in ('Display','Canvas')
@@ -548,19 +568,41 @@ def normalmap(key,h,amp):
     relief[key]=encode((raw+1)*127.5,90)
 
 def pattern(style):
-    if style=='washi':
-        rng=np.random.default_rng(27014)
-        dim=512
-        def fibres(w,h):
+    if style in ('linen-glow','opal-glow','ash'):
+        rng=np.random.default_rng(28144)
+        W,H={'linen-glow':(1536,1280),'opal-glow':(160,896),'ash':(768,128)}[style]
+        u,v=(np.arange(W)[None,:]+.5)/W,(np.arange(H)[:,None]+.5)/H
+        def fibre(w,h):
             field=Image.fromarray(rng.standard_normal((h,w),dtype=np.float32))
-            return np.asarray(field.resize((dim,dim),Image.Resampling.BICUBIC))
-        grain=3.4*fibres(512,512)+2.1*fibres(82,350)+1.65*fibres(190,53)+1.4*fibres(27,38)
-        top,bottom,source=global_washi
-        h=np.linspace(top,bottom,dim)[:,None]
-        grad=(1+((h-source)/.27)**2)**-.64
-        glow=(.45+.55*grad)*(222+grain*1.8)
-        microfinish[style]=encode(glow[:,:,None]*np.array([1.,.96,.89]),93)
-        return encode(np.repeat((245+grain)[:,:,None],3,axis=2),93)
+            return np.asarray(field.resize((W,H),Image.Resampling.BICUBIC))
+        if style=='ash':
+            grain=11*fibre(330,14)+4.8*fibre(32,3)+3.5*fibre(W,H)
+            return encode((226+grain)[:,:,None]*np.array([1.,.988,.97]),94)
+        if style=='linen-glow':
+            # Vary warp and weft and add sparse flax slubs. Respect the
+            # upright supports and the rings under the linen.
+            slub=3.8*fibre(720,23)+2.7*fibre(35,551)+2.5*fibre(50,48)
+            theta=-math.tau*(u-.5)-shade_rotation[59]
+            woven=8.4*np.abs(np.cos(theta*348))**3.5+10.6*np.cos(math.pi*v*515)**4+3.0*fibre(W,H)-6.
+            upright=np.abs(np.cos(4*theta+.26))**340
+            bands=np.abs(np.cos(math.pi*4*v))**1110
+            cage=upright+bands
+            base=(241+slub+woven)*np.maximum(0,1-.155*cage)**.46
+            # The twin luminous lobes and underlying skeleton are visible
+            # through the same continuous woven linen cover.
+            lobe=(.38+.77*np.abs(np.sin(2*math.pi*v))**1.46)/1.15
+            glow=(221+slub+woven)*np.maximum(0,(1-.30*cage)*lobe)**.46
+            tint=np.array([1.,.932,.867])
+        else:
+            # Satin acrylic with a continuous soft vertical glow, slightly
+            # darker folded edges and a gentle roll-off at both ends.
+            soft=((.24+.955*np.sin(math.pi*v)**.52)/1.195)**.46
+            facing=.902+.098*np.cos(math.pi*(u-.52))
+            base=(242+1.05*fibre(W,H))*(.966+.034*facing)
+            glow=224*soft*facing+.8*fibre(W,H)
+            tint=np.array([.953,.978,1.])
+        microfinish[style]=encode(glow[:,:,None]*tint,95)
+        return encode(np.repeat(base[:,:,None],3,axis=2),94)
     if style=='oiva':return encode(np.asarray(Image.open(io.BytesIO(bpy.data.images['Oiva25.png'].packed_file.data)).convert('RGB')),96)
     if style=='knit':
         # Use the same eight diamonds per tile as the acoustic fabric in Cycles.
@@ -735,7 +777,7 @@ def shadow_volume():
     for name,mats in groups.items():
         if name in controls:continue
         for f,parts in mats.items():
-            if finishes[f][2]<1 or f in ('Light','Opal','Floor','ReadingLight','Washi'):continue
+            if finishes[f][2]<1 or f in ('Light','Opal','Floor','Hashira','Chimera'):continue
             for a in parts:
                 opaque.append(a[:,:3])
     v=np.concatenate(opaque).reshape(-1,3,3)
@@ -831,7 +873,12 @@ for obj,_ in scene_objs:
 # The indirect accent follows the emitter, including its actual mounting height.
 for slot,source in sorted(floor_lights.items()):
     flux=source.data.energy*2.**source.data.exposure
-    light_sources.append(('lamp',lamp_position(slot),0,0,min(.56,.12*flux)))
+    # Distribute the fixed total over the luminous height.
+    bottom,top=intervals[slot]
+    for t in ((.18,.32,.68,.82) if slot==59 else (.14,.38,.62,.86)):
+        pos=lamp_position(slot).copy()
+        pos[1]=bottom+(top-bottom)*t
+        light_sources.append(('lamp',pos,0,0,min(.56,.12*flux)*.25))
 for pos,power in [((5.658,1.318,-4.14),.56),((1.77,.49,5.815),.27),((4.585,.62,5.68),.27),((-4.395,.61,-5.814),.35),
                   ((1.89,1.82,3.09),.22),((3.28,1.82,3.09),.22),((-2.02,2.32,-3.962),.29)]:
     light_sources.append(('lamp',np.array(pos),0,0,power))
@@ -899,7 +946,7 @@ texture={};materials={}
 def matidx(f):
     if f in materials:return materials[f]
     rough,metal,alpha=finishes[f]
-    sampler=1 if f in ('Travertine','Acoustic','Washi') else 0
+    sampler=1 if f in ('Travertine','Acoustic','Hashira','Chimera','DarkAsh') else 0
     pbr=dict(baseColorFactor=[1,1,1,alpha],metallicFactor=metal,roughnessFactor=rough)
     if f in texnames:
         key=texnames[f]
@@ -921,14 +968,10 @@ def matidx(f):
     if alpha<1:m['alphaMode']='BLEND'
     if f=='Opal':m['emissiveFactor']=[1.,.77,.48]
     if f=='Light':m['emissiveFactor']=[1.,.8,.52]
-    # Retain the existing viewer's diffuser shaders. The paper has its own
-    # emissive map, exposed only when its corresponding switch is on.
-    if f=='Washi':
-        img=push('images',dict(bufferView=store(microfinish['washi']),mimeType='image/jpeg'))
-        m.update(name='Opal',emissiveFactor=[1.,.685,.393],extras={'circuit':60},
+    if f in diffusers:
+        img=push('images',dict(bufferView=store(microfinish[texnames[f]]),mimeType='image/jpeg'))
+        m.update(name='Opal',emissiveFactor=[1.,.685,.393],extras={'circuit':diffusers[f]},
                  emissiveTexture={'index':push('textures',dict(sampler=sampler,source=img))})
-    if f=='ReadingLight':
-        m.update(name='Light',emissiveFactor=[1.,.8,.52],extras={'circuit':59})
     materials[f]=push('materials',m)
     return materials[f]
 
