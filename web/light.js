@@ -90,16 +90,18 @@ export function ambient(gl,small,shadowPhase){
         int samples=taps;
         for(int i=0;i<samples;i++){
           float t=(float(i)+radial)/float(samples);
-          ivec2 xy=pos+ivec2(round(v*(1.75+t*t*radius)));
+          ivec2 xy=pos+ivec2(round(v*(1.17+t*t*radius)));
           v=mat2(-.73737,.67549,-.67549,-.73737)*v;
           // Clamping an off-screen tap invents an occluder at the border.
           if(any(lessThan(xy,ivec2(0)))||any(greaterThan(xy,upper)))continue;
           vec3 delta=pointAt(xy)-p;
           float d2=dot(delta,delta);
-          float c=max(0.,dot(delta,n)*inversesqrt(d2+.000002)-.058);
-          k+=c*(1.-smoothstep(.002,.39,d2));
+          // Resolve millimetre contact under feet and dish rims instead
+          // of applying a uniform darkening to entire walls.
+          float c=max(0.,dot(delta,n)*inversesqrt(d2+.000001)-.044);
+          k+=c*(1.-smoothstep(.002,.37,d2))*(1.+.58*(1.-smoothstep(.00018,.018,d2)));
         }
-        occ=min(1.65,k*mix(3.45,3.28,pers)/float(samples));
+        occ=min(1.70,k*mix(3.45,3.68,pers)/float(samples));
       }
       gl_FragColor=vec4(occ,-p.z,0.,1.);
     }
@@ -156,7 +158,7 @@ export function ambient(gl,small,shadowPhase){
         vec3 low=min(min(a,b),min(c,e)),high=max(max(a,b),max(c,e));
         // Moderate contrast recovery on weave, leaf veins and wood grain.
         // Never overshoot local bounds at a bright edge or a luminous strip.
-        float gain=.21/(1.+5.*length(high-low));
+        float gain=.31/(1.+5.*length(high-low));
         rgb=resolveEdge(source,uvv,d,rgb,a,b,c,e,resolveStrength);
         rgb=clamp(rgb+gain*(rgb-.25*(a+b+c+e)),min(low,rgb),max(high,rgb));
         gl_FragColor=vec4(rgb,1.);
@@ -220,8 +222,8 @@ export function ambient(gl,small,shadowPhase){
         rgb=clamp(rgb+gain*(rgb-mean),min(lo,rgb),max(hi,rgb));
       }
       float bright=dot(rgb,vec3(.23,.68,.09));
-      rgb*=exp(-acc.x/max(.12,acc.y)*vec3(.96,1.0,1.06)*(1.-smoothstep(.74,2.2,bright)));
-      rgb+=texture2D(bloom,uvv).rgb*.089;
+      rgb*=exp(-acc.x/max(.12,acc.y)*vec3(.935,.986,1.035)*(1.-smoothstep(.88,2.65,bright)));
+      rgb+=texture2D(bloom,uvv).rgb*.075;
       if(any(isnan(rgb))||any(isinf(rgb)))rgb=vec3(.18);
       gl_FragColor=vec4(clamp(rgb,vec3(0.),vec3(9.)),weight);
       #include <tonemapping_fragment>
@@ -234,17 +236,18 @@ export function ambient(gl,small,shadowPhase){
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),material)
   plane.frustumCulled=false;pass.add(plane)
   const saved=new T.Matrix4(),invSaved=new T.Matrix4()
-  function draw(scene,cam,moving,index=0){
+  function draw(scene,cam,moving,index=0,quality=1){
      gl.getDrawingBufferSize(shape)
      const target=moving?preview:buffer,shadow=moving?quickAO:ao
      const samples=stillPattern(small,shape.x*shape.y)
      const dpr=gl.getPixelRatio()
      const nativeCoverage=coverageBudget(limits,small,true,shape.x*shape.y)
-     const scale=moving?(nativeCoverage?1:Math.min(1,Math.max(small?.84:.88,1.16/dpr))):
+     const scale=moving?quality*(nativeCoverage?1:Math.min(1,Math.max(small?.84:.88,1.16/dpr))):
        small?1:Math.max(1,Math.min(2.0/dpr,Math.sqrt(4200000/(shape.x*shape.y))))
      size.copy(shape).multiplyScalar(Math.min(scale,limit/Math.max(shape.x,shape.y))).round()
      size.x=Math.max(1,size.x);size.y=Math.max(1,size.y)
-     const msaa=moving?nativeCoverage:dpr>=1.55?0:coverageBudget(limits,small,false,size.x*size.y)
+     const msaa=moving?(quality<.8?0:nativeCoverage)
+       :dpr>=1.55?0:coverageBudget(limits,small,false,size.x*size.y)
      if(target.samples!==msaa){
        target.dispose()
        target.samples=msaa
@@ -260,7 +263,7 @@ export function ambient(gl,small,shadowPhase){
      composite.uniforms.shadow.value=shadow.texture
      const u=material.uniforms
      draw.samples=samples.length
-     u.taps.value=moving?(small?10:13):(small?12:18)
+     u.taps.value=moving?(small||quality<1?10:13):(small?16:25)
      const {angle,radial}=occlusionSample(index,samples.length)
      u.rotation.value=angle
      u.radial.value=radial

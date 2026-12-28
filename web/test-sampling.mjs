@@ -32,3 +32,22 @@ assert.equal(coverageBudget(quad,true,true,1200000),0)
 assert.equal(coverageBudget(both,true,true,900000),2)
 assert.equal(coverageBudget(both,true,false,900000),0)
 console.log('Balanced subpixel samples and colour/depth coverage budgets verified')
+
+import {motionBudget} from './sampling.js'
+const budget=motionBudget()
+const run=(n,time)=>Array.from({length:n},()=>budget(true,time)).at(-1)
+assert.equal(run(24,16.67),1)
+assert.equal(run(1,67),1)
+assert.equal(run(23,16.67),1)
+assert.equal(run(24,32),.84)
+assert.equal(run(24,34),.70)
+assert.equal(run(24,34),.70)
+assert.equal(budget(false,16),1)
+assert.equal(run(24,16.67),.70)
+assert.equal(run(8*24,16.67),.84)
+assert.equal(run(9*24,16.67),1)
+for(let i=0;i<12;i++){
+  assert.equal(run(9,31),1)
+  assert.equal(budget(true,160),1)
+}
+console.log('Motion response, hysteresis and full resolution stills verified')

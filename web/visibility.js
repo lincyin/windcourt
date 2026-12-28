@@ -2,7 +2,7 @@ import {Box3, Frustum, Matrix4, Ray} from 'three'
 
 // Meshopt puts nearby triangles together. Preserve its exact index order,
 // including transparent faces, and bound each consecutive run only once.
-const step=256*3,fine=16*3
+const step=256*3,fine=16*3,gap=16
 const fixed=new Set(['Interior','Shell','Roof','Upper'])
 
 function bounds(geometry){
@@ -48,16 +48,48 @@ export function prepareVisibility(scene,model){
     }
     const range=(first,end)=>g.setDrawRange(first*step,Math.min(g.index.count,end*step)-first*step)
     const reset=()=>g.setDrawRange(0,Infinity)
-    // Keep one draw per material. Only drop a prefix or suffix if EVERY
-    // triangle in those blocks lies outside the active camera.
-    mesh.onBeforeRender=()=>{
+    // Only split when a whole run of at least 4096 triangles misses the
+    // frustum. Probe every 16th block first: every qualifying gap includes
+    // one probe. A fully visible overview needs no per-block scan or copies.
+    const runs=[]
+    mesh.onBeforeRender=(renderer,_scene,_camera,_geo,material,group)=>{
+      runs.length=0
       let first=0,end=boxes.length
       while(first<end&&!view.intersectsBox(boxes[first]))first++
       while(end>first&&!view.intersectsBox(boxes[end-1]))end--
-      if(first===end)g.setDrawRange(0,0)
-      else range(first,end)
+      if(first===end){g.setDrawRange(0,0);return}
+      if(end-first>=gap+2&&renderer?.renderBufferDirect&&group==null&&
+         (!material.transparent||material.forceSinglePass)){
+        for(let i=first+gap;i<end-1;i+=gap){
+          if(view.intersectsBox(boxes[i]))continue
+          let a=i,b=i+1
+          while(a>first+1&&!view.intersectsBox(boxes[a-1]))a--
+          while(b<end-1&&!view.intersectsBox(boxes[b]))b++
+          if(b-a>=gap){
+            runs.push(first,a)
+            first=b
+          }
+          i=b
+        }
+      }
+      if(runs.length){
+        runs.push(first,end)
+        range(runs[0],runs[1])
+      }else range(first,end)
     }
-    mesh.onAfterRender=reset
+    // Three draws the first range normally. Submit the rest in original
+    // order with the same matrices and uniforms, before the next object.
+    // Shadow draws bypass these callbacks. The shared floor backing always
+    // sees the entire geometry, even after a failed submission.
+    mesh.onAfterRender=(renderer,scene,camera,geometry,material)=>{
+      if(!runs.length){reset();return}
+      try{
+        for(let i=2;i<runs.length;i+=2){
+          range(runs[i],runs[i+1])
+          renderer.renderBufferDirect(camera,scene,geometry,material,mesh,null)
+        }
+      }finally{runs.length=0;reset()}
+    }
 
     // Ray tests can skip interior runs too. Use Three's own triangle tests
     // to keep original face IDs, sidedness, UVs and distance ordering.

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {portals} from './apertures.js'
 
 // Each variety shares a single indexed mesh. Plant coordinates are specified
 // in the viewer frame as [x, z, crown elevation, horizontal clearance radius].
@@ -316,16 +317,17 @@ export function makeGarden(scene,trees,compact){
   // Reuse this view for every subpixel pass and for stationary interactions.
   const woods=distantCrowns(compact,material.uniforms.dusk)
   const outside=new T.Scene(),canopy=grove.clone(),skyCopy=sky.clone()
-  const distant=woods.clone()
+  const distant=woods.clone(),openings=portals()
   outside.add(canopy,skyCopy,distant)
   for(const tree of [...woods.children,...distant.children]){
-    tree.intersectsFrustum=f=>f.intersectsBox(tree.geometry.boundingBox)
+    tree.intersectsFrustum=tree.parent===distant?()=>openings.includes(tree.geometry.boundingBox):f=>f.intersectsBox(tree.geometry.boundingBox)
   }
   // The default spheres include a great deal of empty sky, especially
   // around the low, wide crowns. Neither group moves after planting.
   for(const [i,tree] of grove.children.entries()){
     const bounds=tree.geometry.boundingBox.clone().applyMatrix4(tree.matrix).expandByScalar(.001)
-    tree.intersectsFrustum=canopy.children[i].intersectsFrustum=f=>f.intersectsBox(bounds)
+    tree.intersectsFrustum=f=>f.intersectsBox(bounds)
+    canopy.children[i].intersectsFrustum=()=>openings.includes(bounds)
   }
   const target=new T.WebGLRenderTarget(1,1,{
     type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
@@ -366,7 +368,7 @@ export function makeGarden(scene,trees,compact){
   scene.add(grove,sky,plate,woods)
   const size=new T.Vector2(),capture=new T.PerspectiveCamera(),lens=new T.Matrix4()
   const uniforms=plate.material.uniforms,warp=uniforms.warp.value
-  let evening=null,padded=false
+  let evening=null,padded=false,exposed=false
   // The exterior is static. With the same optical centre the new view is
   // an exact projective transform of the previous one, at every depth.
   // Keep a margin for the blur kernel and reject corners behind the eye.
@@ -410,19 +412,23 @@ export function makeGarden(scene,trees,compact){
       uniforms.stepUV.value.set(1/w,1/h)
       uniforms.size.value=Math.max(w,h)/(padded?1560:1280)
       skyCopy.position.copy(camera.position)
-      const saved=gl.getRenderTarget()
-      material.uniforms.capture.value=1
-      try{
-        gl.setRenderTarget(target)
-        gl.render(outside,capture)
-      }finally{
-        material.uniforms.capture.value=0
-        gl.setRenderTarget(saved)
+      openings.update(capture)
+      exposed=openings.restrict(target)
+      if(exposed){
+        const saved=gl.getRenderTarget()
+        material.uniforms.capture.value=1
+        try{
+          gl.setRenderTarget(target)
+          gl.render(outside,capture)
+        }finally{
+          material.uniforms.capture.value=0
+          gl.setRenderTarget(saved)
+        }
       }
       evening=night
     }
     grove.visible=sky.visible=woods.visible=false
-    plate.visible=true
+    plate.visible=exposed
   }
   return {grove,woods,planting,focus,update(camera,walk,flat,night){
     plate.visible=false

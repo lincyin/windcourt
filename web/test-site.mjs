@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as T from 'three'
+import {portals} from './apertures.js'
 import {bearing} from './compass.js'
 import {makeGarden} from './garden.js'
 import {createCasements} from './casements.js'
@@ -16,6 +17,38 @@ for(const pitch of [-1.47,0,.58,1.47]){
     assert(Math.abs(Math.sin(.5*(bearing(camera,north)-a)))<1e-6)
   }
 }
+// Trace sight lines from the actual walk stations through fixed wall
+// openings. The moving sash or entrance leaf must not narrow these bounds.
+const rooms=JSON.parse(fs.readFileSync('rooms.json'))
+const openings=portals(),eye=new T.PerspectiveCamera(50,1.6,.04,40)
+function through(room,x,y,z){
+  const target=new T.Vector3(x,y,z)
+  eye.position.set(rooms[room][1],1.58,rooms[room][2])
+  eye.lookAt(target)
+  eye.updateMatrixWorld()
+  openings.update(eye)
+  const behind=target.clone().sub(eye.position).normalize().multiplyScalar(5).add(target)
+  return openings.includes(new T.Box3().setFromCenterAndSize(behind,new T.Vector3(.1,.1,.1)))
+}
+for(const aspect of [.48,1.6]){
+  eye.aspect=aspect
+  eye.updateProjectionMatrix()
+  for(const p of [
+    [0,.01,1.3,-4.925], [6,-6.43,1.4,-5.2], [6,-6.43,1.46,-3.2],
+    [5,-5.08,1.37,-1.48], [8,-4.624,1.33,2.97], [11,-2.28,1.55,5.24],
+    [2,6.53,1.43,-2.82], [2,5.8,1.43,-.41], [10,5.77,1.37,4.38], [3,4.387,1.64,1.16]
+  ])assert(through(...p),'Lost exterior sight line through '+p)
+  assert(!through(1,1.83,1.58,-4.99),'Trees behind the TV wall')
+}
+// Close to the entrance plane, keep the whole image rather than dividing
+// by a near-zero clip W. A subsequent floor view must reset that fallback.
+eye.position.set(.08,1.58,-4.8)
+eye.lookAt(.08,1.58,-5.0)
+eye.updateMatrixWorld()
+assert.equal(openings.update(eye),1)
+assert(openings.includes(new T.Box3().setFromCenterAndSize(new T.Vector3(.08,1.58,-9),new T.Vector3(.1,.1,.1))))
+assert(!through(1,1.83,.8,-2.5))
+
 const scene=new T.Scene()
 scene.background=new T.Color(1,1,1)
 for(const compact of [true,false]){
@@ -112,7 +145,25 @@ for(const w of c.windows){
   assert(lever.rotation.x===Math.PI/2&&sash.rotation.z<0)
   assert(lever.getWorldPosition(new T.Vector3()).x<0)
   assert(c.windows.every(v=>v===w||!v.progress))
+  assert(through(6,-6.43,1.47,w===c.windows[0]?-5.2:-3.2))
   c.toggle(lever);c.step(.1);c.step(0,true)
   assert(w.progress===0&&lever.rotation.x===0&&sash.rotation.z===0)
 }
 console.log('Site bearings, canopy heights, clearances and both window sequences passed.')
+
+const image=new T.WebGLRenderTarget(1440,944)
+assert(through(3,4.387,1.64,1.16))
+assert(openings.restrict(image))
+assert(through(6,-6.43,1.46,-3.2))
+assert(openings.restrict(image))
+if(image.scissorTest){
+  const {x,y,z:w,w:h}=image.scissor
+  assert(x>=0&&y>=0&&x+w<=1440&&y+h<=944)
+  assert(x<720&&x+w>720&&y<472&&y+h>472)
+}
+eye.position.set(1.8,1.58,-3.4)
+eye.lookAt(1.8,0,-3.4)
+eye.updateMatrixWorld()
+assert.equal(openings.update(eye),0)
+assert.equal(openings.restrict(image),false)
+assert.equal(image.scissorTest,false)

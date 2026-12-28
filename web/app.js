@@ -7,6 +7,7 @@ import {makeGarden} from './garden.js'
 import {localize} from './language.js'
 import {lightingPanel} from './switches.js'
 import {makeMirrors} from './mirrors.js'
+import {motionBudget} from './sampling.js'
 import {ambient} from './light.js'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -219,6 +220,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const bounce=['Satin','Matte','Gloss','Board','Tile'].includes(m.name)
    const cloth=['Textile','Wool','Loop','Velvet','Fur','Acoustic'].includes(m.name)
    const wood=['Floor','Table','Oak','DarkAsh','BlackBoard'].includes(m.name)
+   const paneSpec=['Floor','Table','Oak','Travertine','Corian','Quartz','Glass','Earthenware','Oiva','Tile'].includes(m.name)
    const frost=m.name==='FrostedWindow'
    const ribbed=m.name==='FlutedGlass'
    const leaf=m.name==='Leaf'
@@ -320,7 +322,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      `+shader.fragmentShader.replace('#include <opaque_fragment>',`
        vec2 fabric=mix(vec2(.64,.61),vec2(1.07),shadesOpen);
        float sky=daylight.x+dot(daylight.yz,fabric);
-       vec3 sunRoom=sky*vec3(1.0,.956,.89)*(1.28/(1.+.61*sky));
+       vec3 sunRoom=sky*vec3(1.,.972,.932)*(1.32/(1.+.48*sky));
        vec3 luminaire=fixtures*.77+sourceTint*daylight.w*.115;
        vec3 bounce=mix(sunRoom+luminaire*.86,
                        luminaire+min(sky,.92)*vec3(.024,.039,.091),evening);
@@ -368,6 +370,59 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
           outgoingLight+=nap*(.018+.14*sqrt(diffuseColor.rgb))*mix(1.,.42,evening);
           #include <opaque_fragment>
         `)
+     }
+     if(paneSpec){
+       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+         // Soft rectangle from the local aperture. The baked sky channels
+         // throttle this reflection in shadow and when the shades close.
+         if(interior>.5){
+           vec3 Nw=inverseTransformDirection(normal,viewMatrix);
+           vec3 incident=inverseTransformDirection(-normalize(vViewPosition),viewMatrix);
+           vec3 hit=cameraPosition+incident*length(vViewPosition);
+           vec3 R=reflect(incident,Nw);
+           // plane X, centre Z, lower and upper extent; all in metres.
+           vec4 opening=vec4(6.53,-2.66,.15,2.46);
+           float width=2.12;
+           float border=abs(hit.x+2.13);
+           if(hit.x< -2.13){
+             border=min(border,min(abs(hit.z+2.68),abs(hit.z-1.34)));
+             border=min(border,abs(hit.z-(hit.z< -2.68?-4.02:-.47)));
+             if(hit.z< -2.68){opening=vec4(-6.43,hit.z< -4.02?-5.18:-3.15,1.,2.33);width=.44;}
+             else if(hit.z<1.34){opening=vec4(-5.08,hit.z<-.47?-1.34:.43,.15,2.46);width=.73;}
+             else{opening=vec4(-4.62,2.97,.44,2.35);width=.89;}
+           }else if(hit.z>2.54){
+             border=min(border,min(abs(hit.z-2.54),abs(hit.x-.83)));
+             if(hit.x<.83){opening=vec4(-2.27,5.26,.94,2.36);width=.43;}
+             else{opening=vec4(5.77,4.38,.44,2.36);width=.92;}
+           }else{
+             border=min(border,min(abs(hit.z-.14),abs(hit.z-2.54)));
+             if(hit.z>.14){opening=vec4(4.38,1.08,.92,2.31);width=.76;}
+           }
+           float side=sign(opening.x-hit.x);
+           float incidence=max(.02,R.x*side);
+           float planeDist=abs(opening.x-hit.x);
+           vec2 planeHit=(hit.zy-vec2(opening.y,.5*(opening.z+opening.w)))*incidence+planeDist*R.zy;
+           vec2 halfSpan=vec2(width,.5*(opening.w-opening.z))*incidence;
+           float blur=.018+planeDist*roughnessFactor*roughnessFactor*1.13;
+           vec2 fall=1.-smoothstep(halfSpan-blur,halfSpan+blur,abs(planeHit));
+           float visibility=fall.x*fall.y*smoothstep(.018,.20,R.x*side)*smoothstep(.025,.32,sky);
+           float fres=pow(1.-clamp(dot(-incident,Nw),0.,1.),5.);
+           float energy=smoothstep(.0,.39,border)*visibility*(1.-evening)*(.17+.83*min(1.,sky))*(1.-.7*roughnessFactor);
+           outgoingLight+=vec3(.94,.967,1.)*energy*(.106+.42*fres);
+           ${m.name==='Glass'?`
+             // A clear wall transmits most light head on. Show the outer
+             // reflection at grazing angles without another scene pass.
+             float facing=abs(dot(-incident,Nw));
+             float rim=pow(1.-facing,3.);
+             float clear=smoothstep(.15,.72,dot(diffuseColor.rgb,vec3(.23,.68,.09)));
+             float shine=max(max(outgoingLight.r,outgoingLight.g),outgoingLight.b);
+             diffuseColor.a=mix(diffuseColor.a,.143+.44*rim+.24*smoothstep(.86,1.9,shine),clear);
+             outgoingLight=mix(outgoingLight,outgoingLight*.61+vec3(.11,.13,.14)*rim,clear);
+             outgoingLight+=vec3(1.,.99,.965)*energy*(.26+rim);
+           ` : ''}
+         }
+         #include <opaque_fragment>
+       `)
      }
      if(metal){
        shader.uniforms.probes={value:probes}
@@ -434,7 +489,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
        #include <opaque_fragment>
      `)
    }
-   m.customProgramCacheKey=()=>['Light','Opal','Downlight'].includes(m.name)?'diffuser':wood?'grain':frost?'frosted-window':ribbed?'reeded':leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
+   m.customProgramCacheKey=()=>(paneSpec?(m.name==='Glass'?'clear-':'aperture-'):'')+(['Light','Opal','Downlight'].includes(m.name)?'diffuser':wood?'grain':frost?'frosted-window':ribbed?'reeded':leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed')
  })
  // Keep apertures recessed. Side views still see the baffle around the lens.
  const lenses=roof.userData.spots
@@ -465,12 +520,12 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    gl.toneMappingExposure=walk&&!night?.90:.99
    // The directional light contributes no radiance after dark.
    for(const o of receivers)o.receiveShadow=!night
-   sun.intensity=night?0:walk?.14:1.82
+   sun.intensity=night?0:walk?.12:1.82
    sun.color.setHex(night?0x98bcff:0xfff1da)
    light.color.setHex(night?0xffe0c1:0xfffaff)
    light.groundColor.setHex(night?0xf3c39d:0xffe3c5)
-   light.intensity=night?(walk?.119:.29):walk?.364:.94
-   scene.environmentIntensity=night?(walk?.062:.082):walk?.174:.32
+   light.intensity=night?(walk?.109:.29):walk?.257:.94
+   scene.environmentIntensity=night?(walk?.062:.082):walk?.139:.32
    scene.background=night?(walk?dusk:dim):(walk?bright:pale)
    for(const m of lit){
      if(m.name==='Shade'){m.opacity=night?.86:.82;m.emissive.setRGB(1,.97,.915);m.emissiveIntensity=night?.017:.43}
@@ -540,12 +595,17 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    d.radius=Math.hypot(Math.max(-d.box.min.x,d.box.max.x)+.095,Math.max(-d.box.min.z,d.box.max.z)+.095)
    if(d.lastPose!==t){reflectionDirty=sunDirty=true;d.lastPose=t}
  }
- let settle,activeUntil=0
+ const quality=motionBudget()
+ let settle,activeUntil=0,hadWindowMotion=false,wasMoving=false
  function frame(now){
    dirty=false
-   const recent=prev>0&&now-prev<105
+   const interval=now-prev
+   const recent=prev>0&&interval<105
    const dt=Math.min(.06,Math.max(.008,(now-prev)/1000));prev=now
-   if(casements.step(dt,reduce)){reflectionDirty=sunDirty=true;redraw()}
+   const windowMotion=casements.step(dt,reduce)
+   if(windowMotion){reflectionDirty=true;redraw()}
+   if(hadWindowMotion&&!windowMotion)sunDirty=true
+   hadWindowMotion=windowMotion
    const fittings=cabinetry.step(dt,reduce)
    if(fittings.active)redraw()
    // Reuse the sun cache through the sweep, refresh the final contact shadow.
@@ -578,7 +638,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    garden.update(camera,walk,flat,night)
    // A night walk has no receivers for the sun. Defer its expensive
    // shadow pass until daylight or the floor shadow in the overview.
-   if(sunDirty&&(!night||!walk||!sun.shadow.map)){
+   // A 4K sun map is shared by all views. During a door sweep reuse it
+   // until the leaf reaches its actual destination.
+   const updateSun=(!night||!walk)&&(!moving||gates.every(d=>d.u===d.to))
+   if(sunDirty&&(!sun.shadow.map||updateSun)){
      gl.shadowMap.needsUpdate=true
      sunDirty=false
    }
@@ -586,7 +649,9 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    reflectionDirty=false
    if(walk)garden.focus(gl,camera,night,moving)
    passIndex=0
-   draw(scene,camera,moving,passIndex)
+   const scale=quality(moving&&wasMoving,interval)
+   wasMoving=moving
+   draw(scene,camera,moving,passIndex,scale)
    if(progress===98){
      advance(100)
      requestAnimationFrame(()=>{

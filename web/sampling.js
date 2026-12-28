@@ -46,3 +46,31 @@ export function coverageBudget({pair,quad},small,moving,pixels){
   }
   return pixels<=2650000?quad||pair:pair||(pixels<=4200000?quad:0)
 }
+
+// Track only consecutive motion frames. One slow shader compilation or
+// a pause between swipes must not change quality. A long clean run is
+// needed to promote a tier, so the preview targets rarely reallocate.
+export function motionBudget(){
+  const levels=[1,.84,.70]
+  let tier=0,seen=0,late=0,clean=0
+  return (continuous,elapsed)=>{
+    if(!continuous||elapsed<=0||elapsed>110){
+      seen=late=clean=0
+      return 1
+    }
+    if(elapsed>22)late++
+    if(++seen===24){
+      if(late>=7){
+        tier=Math.min(levels.length-1,tier+1)
+        clean=0
+      }else if(late<=1){
+        if(++clean===9){
+          tier=Math.max(0,tier-1)
+          clean=0
+        }
+      }else clean=0
+      seen=late=0
+    }
+    return levels[tier]
+  }
+}

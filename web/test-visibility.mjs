@@ -84,3 +84,66 @@ for(const camera of [new T.OrthographicCamera(-1,1,1,-1,.01,12),new T.Perspectiv
 }
 assert.deepEqual(positions.map(pick),reference)
 console.log('Static draw ranges, untrimmed shadows, moving panels and exact hit order verified')
+
+// Three calls object.onAfterRender immediately after its own direct draw.
+// Two large offscreen gaps, a smaller one not worth a new draw and a short
+// final block exercise the split path in both directions of the view.
+const suite=new T.Scene(),building=new T.Group(),shell=new T.Group()
+shell.name='Shell'
+suite.add(building);building.add(shell)
+const spans=g.clone(),order=[]
+for(const [base,n] of [[6,1],[3,3],[6,16],[3,1],[6,15],[3,1],[6,32]]){
+  for(let i=0;i<256*n;i++)order.push(base,base+1,base+2)
+}
+for(let i=0;i<7;i++)order.push(3,4,5)
+spans.setIndex(order)
+const part=new T.Mesh(spans),backing=new T.Mesh(spans,part.material)
+part.scale.copy(mesh.scale);part.position.copy(mesh.position)
+shell.add(part);suite.add(backing)
+suite.updateMatrixWorld(true)
+ray.set(new T.Vector3(1,2,3),new T.Vector3(0,0,-1))
+const idsBefore=ray.intersectObject(part,false).map(h=>h.faceIndex)
+prepareVisibility(suite,building)
+const main=new T.PerspectiveCamera(22,1,.01,12)
+const reflection=main.clone(),overview=new T.OrthographicCamera(-11,11,11,-11,.01,12)
+main.position.set(1,2,3);reflection.position.set(8.2,2,3)
+const calls=[]
+let fail=false
+const renderer={renderBufferDirect(camera,scene,geometry,material,object,group){
+  assert.equal(camera,currentCamera)
+  assert.equal(scene,suite)
+  assert.equal(geometry,spans)
+  assert.equal(material,part.material)
+  assert.equal(object,part)
+  assert.equal(group,null)
+  calls.push([spans.drawRange.start/3,spans.drawRange.count/3])
+  if(fail&&calls.length===2)throw new Error('draw interrupted')
+}}
+let currentCamera
+function render(camera){
+  currentCamera=camera
+  calls.length=0
+  camera.updateMatrixWorld()
+  suite.onBeforeRender(renderer,suite,camera)
+  const args=[renderer,suite,camera,spans,part.material,null]
+  part.onBeforeRender(...args)
+  renderer.renderBufferDirect(camera,suite,spans,part.material,part,null)
+  part.onAfterRender(...args)
+  assert.deepEqual(backing.geometry.drawRange,{start:0,count:Infinity})
+  return calls
+}
+const split=[[256,3*256],[20*256,17*256],[69*256,7]]
+assert.deepEqual(render(main),split)
+assert.deepEqual(render(reflection),[[0,69*256]])
+assert.deepEqual(render(overview),[[0,69*256+7]])
+part.material.transparent=true
+part.material.forceSinglePass=false
+assert.deepEqual(render(main),[[256,68*256+7]])
+part.material.forceSinglePass=true
+assert.deepEqual(render(main),split)
+fail=true
+assert.throws(()=>render(main),/draw interrupted/)
+assert.deepEqual(spans.drawRange,{start:0,count:Infinity})
+assert.deepEqual(ray.intersectObject(part,false).map(h=>h.faceIndex),idsBefore)
+assert.deepEqual([...spans.index.array],order)
+console.log('Large gaps, mirror views, shared floor, transparent order and cleanup verified')

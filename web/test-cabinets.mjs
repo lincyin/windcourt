@@ -66,3 +66,15 @@ assert(snack.u>0&&snack.u<1)
 controls.toggle(snack);controls.step(.05,true)
 assert.equal(snack.u,0)
 console.log(panels.length,'assemblies and',bins.length,'storage groups verified')
+
+// Opposing panel pairs share only the contents of their own bay.
+for(const bank of ['DiningWall','DiningBase']){
+  for(const j of [1,3,5]){
+    const pair=[byKey.get(bank+j),byKey.get(bank+(j+1))]
+    const shared=bins.filter(b=>pair.some(p=>b.linked.includes(p)))
+    assert(shared.length>0)
+    assert(shared.every(b=>b.linked.length===2&&pair.every(p=>b.linked.includes(p))))
+  }
+}
+const tall=byKey.get('DiningTall')
+assert(bins.some(b=>b.linked.includes(tall)&&b.linked.length===1))
