@@ -1,3 +1,5 @@
+import { gunzipSync } from 'node:zlib';
+import { existsSync } from 'node:fs';
 // Build the navigation bitmap from the raw or Meshopt-compressed house.
 // Run with node generate.mjs [input.glb] [rooms.json] from any working directory.
 import { NodeIO } from '../web/node_modules/@gltf-transform/core/dist/index.js';
@@ -11,7 +13,10 @@ import { createNav } from './nav.js';
 const path = name => fileURLToPath(new URL(name, import.meta.url));
 await MeshoptDecoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
-const doc = await io.read(process.argv[2] || path('../export/home.glb'));
+const raw = path('../export/home.glb');
+const doc = process.argv[2] || existsSync(raw)
+  ? await io.read(process.argv[2] || raw)
+  : await io.readBinary(gunzipSync(readFileSync(raw + '.gz')));
 const views = JSON.parse(readFileSync(process.argv[3] || path('../web/rooms.json'), 'utf8'));
 const stations = views.map(([,x,z],i) => ({id:'P'+String(i+1).padStart(2,'0'),x,z}));
 assert.equal(stations.length,15);

@@ -151,6 +151,13 @@ function viewer(model,{rooms,nav}){
    if(!o.geometry.getAttribute('_sky')||!o.geometry.getAttribute('_flux'))throw new Error("Missing irradiance")
    const metal=['Alloy','Chrome','Polished','Brushed','Stainless','Aluminium','BlackGlass','ApplianceGlass','Mirror'].includes(m.name)
    const bounce=['Satin','Matte','Gloss','Board','Tile'].includes(m.name)
+   const cloth=['Textile','Wool','Loop','Velvet','Fur'].includes(m.name)
+   const leaf=m.name==='Leaf'
+   const mirror=m.name==='Mirror'
+   // The silver layer also covers small vanity discs and distant mirrors.
+   if(mirror){m.roughness=.205;m.metalness=.965;m.vertexColors=false;m.color.setRGB(.94,.963,.978)}
+   if(m.name==='Floor')m.roughness=.51
+   if(m.name==='Travertine')m.normalScale.setScalar(.71)
    m.onBeforeCompile=shader=>{
      Object.assign(shader.uniforms,{evening,shadesOpen,interior})
      shader.vertexShader=`
@@ -171,7 +178,7 @@ function viewer(model,{rooms,nav}){
      `+shader.fragmentShader.replace('#include <opaque_fragment>',`
        vec2 fabric=mix(vec2(.64,.61),vec2(1.07),shadesOpen);
        float sky=daylight.x+dot(daylight.yz,fabric);
-       vec3 sunRoom=sky*vec3(1.0,.956,.89)*(1.23/(1.+.62*sky));
+       vec3 sunRoom=sky*vec3(1.0,.956,.89)*(1.28/(1.+.61*sky));
        vec3 luminaire=fixtures*vec3(.785,.741,.721)+vec3(1.,.68,.395)*daylight.w*.115;
        vec3 bounce=mix(sunRoom+vec3(1.,.8,.56)*daylight.w*.048,
                        luminaire+min(sky,.92)*vec3(.024,.039,.091),evening);
@@ -190,6 +197,32 @@ function viewer(model,{rooms,nav}){
           #include <opaque_fragment>
        `)
      }
+     if(leaf){
+       // uv is local to one blade. Fade each vein with its pixel footprint.
+       shader.vertexShader='varying vec2 blade;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n blade=uv;')
+       shader.fragmentShader='varying vec2 blade;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          vec2 q=vec2(abs(blade.x-.5)*2.,blade.y);
+          vec2 pix=fwidth(blade);
+          float mid=(1.-smoothstep(.008,.048+pix.x,q.x))*(1.-smoothstep(.01,.12,pix.x));
+          float a=blade.y*10.-q.x*(1.18+.47*q.x);
+          float veins=pow(max(cos(6.28318*a),0.),6.)*(1.-smoothstep(.12,.43,fwidth(a)));
+          float chlorophyll=(.92+.115*blade.y+.074*q.x+.11*veins+.24*mid);
+          diffuseColor.rgb*=mix(vec3(1.),chlorophyll*vec3(1.+.12*mid,1.,.96),step(0.,blade.x));
+       `).replace('#include <opaque_fragment>',`
+          // A thin, backlit leaf also receives the sky on its reverse face.
+          float fres=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+          outgoingLight+=diffuseColor.rgb*(vec3(1.14,1.,.77)*(.103+.086*fres)*mix(1.,.19,evening)+.06*sky*(1.-evening));
+          #include <opaque_fragment>
+       `)
+     }
+     if(cloth){
+        shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+          float nap=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+          outgoingLight+=nap*(.018+.14*sqrt(diffuseColor.rgb))*mix(1.,.42,evening);
+          #include <opaque_fragment>
+        `)
+     }
      if(metal){
        shader.uniforms.probes={value:probes}
        shader.vertexShader='flat varying float probe;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n probe=floor(_flux.w*255.+.5);')
@@ -205,6 +238,15 @@ function viewer(model,{rooms,nav}){
           }
           #include <opaque_fragment>
        `)
+     }
+     if(mirror){
+        shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+          vec3 dir=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+          float strip=smoothstep(.74,.98,abs(dot(dir,normalize(vec3(.63,.31,.76)))));
+          vec3 silver=mix(vec3(.61,.65,.68),vec3(1.23,1.2,1.14),smoothstep(-.55,.5,dir.y));
+          outgoingLight=outgoingLight*.54+(silver+.4*strip)*mix(.59,.14,evening);
+          #include <opaque_fragment>
+        `)
      }
      if(bounce){
        shader.uniforms.coveLines={value:strips}
@@ -240,7 +282,7 @@ function viewer(model,{rooms,nav}){
        #include <opaque_fragment>
      `)
    }
-   m.customProgramCacheKey=()=>m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
+   m.customProgramCacheKey=()=>leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
  })
  // Keep apertures recessed. Side views still see the baffle around the lens.
  const lenses=roof.userData.spots
@@ -257,8 +299,8 @@ function viewer(model,{rooms,nav}){
    sun.color.setHex(night?0x98bcff:0xfff1da)
    light.color.setHex(night?0xffe0c1:0xfffaff)
    light.groundColor.setHex(night?0xf3c39d:0xffe3c5)
-   light.intensity=night?(walk?.133:.29):walk?.53:.94
-   scene.environmentIntensity=night?(walk?.065:.082):walk?.21:.32
+   light.intensity=night?(walk?.119:.29):walk?.364:.94
+   scene.environmentIntensity=night?(walk?.062:.082):walk?.174:.32
    scene.background=night?(walk?dusk:dim):(walk?bright:pale)
    for(const m of lit){
      if(m.name==='Shade'){m.opacity=night?.86:.82;m.emissive.setRGB(1,.97,.915);m.emissiveIntensity=night?.017:.43}
@@ -293,7 +335,24 @@ function viewer(model,{rooms,nav}){
  controls.screenSpacePanning=true
  controls.addEventListener('change',redraw)
  controls.addEventListener('start',()=>{pristine=false;hideHelp()})
- function redraw(){if(!dirty){dirty=true;requestAnimationFrame(frame)}}
+ let refinement=0,passIndex=0,stable=false
+ function redraw(){
+   if(refinement){cancelAnimationFrame(refinement);refinement=0}
+   stable=false
+   if(!dirty){dirty=true;requestAnimationFrame(frame)}
+ }
+ // Only settle a still picture. Input interrupts before any fresh draw,
+ // so motion, door animation and a new lighting rig cannot share history.
+ function refine(){
+   refinement=0
+   if(document.hidden||dirty)return
+   draw(scene,camera,false,++passIndex)
+   finish()
+ }
+ function finish(){
+   if(passIndex+1<(draw.samples||1))refinement=requestAnimationFrame(refine)
+   else stable=true
+ }
  function view(){eye.lookAt(eye.position.x+Math.cos(yaw)*Math.cos(pitch),eye.position.y+Math.sin(pitch),eye.position.z+Math.sin(yaw)*Math.cos(pitch))}
  function updateDoor(d){
    const g=d.g,t=d.u*d.u*(3-2*d.u)
@@ -331,8 +390,11 @@ function viewer(model,{rooms,nav}){
      clearTimeout(settle);settle=setTimeout(redraw,170)
    }
    const moving=now<activeUntil
+   camera.updateMatrixWorld()
    reflect(camera,walk,moving,night)
-   draw(scene,camera,moving)
+   passIndex=0
+   draw(scene,camera,moving,passIndex)
+   if(!moving&&!dirty)finish()
  }
  // Navigation and doors. Speculative probes never change a door's state.
  let waitingForDoor=false
@@ -544,8 +606,13 @@ function viewer(model,{rooms,nav}){
  window.addEventListener('orientationchange',calibrate)
  screen.orientation?.addEventListener?.('change',calibrate)
  document.addEventListener('visibilitychange',()=>{
-   if(document.hidden){release();unwatch()}
-   else if(walk&&touch&&(!window.DeviceOrientationEvent?.requestPermission||permission))orient()
+   if(document.hidden){
+     release();unwatch()
+     if(refinement){cancelAnimationFrame(refinement);refinement=0}
+   }else{
+     if(walk&&touch&&(!window.DeviceOrientationEvent?.requestPermission||permission))orient()
+     redraw()
+   }
  })
  function mode(active,isFlat=false){
    document.title='全屋 3D'
@@ -694,7 +761,7 @@ function viewer(model,{rooms,nav}){
  window.addEventListener('blur',()=>{calibrate();release()})
  window.addEventListener('resize',shape)
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
- if(DEBUG)globalThis.testView={model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
+ if(DEBUG)globalThis.testView={report:()=>({done:stable,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
  mode(false)
  state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
 }

@@ -1,6 +1,10 @@
 # windcourt
 
-Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points. Revision 21 matches both reeded shower screen frames to the brushed gunmetal shower fittings. The guest shower wall remains flush with no recessed shelf. The main bathroom retains its shower niche.
+Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points.
+
+Revision 22 gives both sinks a shallower, continuous curve from the counter to the drain. In the guest bathroom the shower wall extends 80 mm farther into the room and the opposite wall recedes by 80 mm. The clear opening remains 620 mm. These dimensions are a design preview pending site confirmation.
+
+The viewer retains more detail on leaves, curved fixtures, and upholstery. When the camera stops, the renderer blends three to seven samples to soften thin edges and then stops drawing. A nearby vanity mirror updates as the viewer moves. Turns in place reuse the existing reflection. The small makeup mirror uses a polished silver finish.
 
 ## Controls
 
@@ -27,7 +31,9 @@ Open `web/dist/offline/index.html` directly. This file contains a readable copy 
 
 ## Rebuild the geometry
 
-The source Blender file, plans, and reference photographs stay local. Run Blender 5.2 with the source file in background mode and pass `export/export.py` as the Python script. The exporter uses NumPy and Pillow. Set `BLENDER_PILLOW_PATH` to a compatible site-packages directory if necessary. It writes `export/home.glb`.
+The raw geometry is stored losslessly as `export/home.glb.gz` to keep single files below the repository size limit. Navigation tools can read this archive directly. To recover an editable copy in a clean checkout, run `gzip -dk export/home.glb.gz` at the repository root. The browser uses the separate optimized model in `web/house.glb`.
+
+The source Blender file, plans, and reference photographs stay local. Run Blender 5.2 with the source file in background mode and pass `export/export.py` as the Python script. The exporter uses NumPy and Pillow. Set `BLENDER_PILLOW_PATH` to a compatible site-packages directory if necessary. It writes `export/home.glb`. After changing the geometry, refresh the archive with `gzip -n -c export/home.glb > export/home.glb.gz`.
 
 Run Blender again with the same source file and `export/sources.py` to capture the two lighting rigs. Keep the generated `fixtures.json` local. From the repository root, use a separate Python environment with NumPy, SciPy and embreex for the diffuse bake and reflection probes. Keep the temporary arrays and `radiance.glb` local. Use the compressed version to regenerate navigation and test the controls.
 

@@ -52,7 +52,7 @@ tris=tris[ln(np.cross(B-A,C-A))>.000069]
 del A,B,C,opaque,positions,normals,albedo,legacy,mobile
 # Share near-identical samples on small geometry. Keep the two sides of
 # thin sheets separated, including parallel finishes only millimetres apart.
-key=np.column_stack((np.rint(p/.023),np.rint(n*3.4))).astype('i2')
+key=np.column_stack((np.rint(p/.016),np.rint(n*6.5))).astype('i2')
 _,ids,index=np.unique(key.view('V12').reshape(-1),return_index=True,return_inverse=True)
 index=index.ravel().astype('i')
 P=p[ids];N=n[ids];Q=P+.005*N
@@ -65,7 +65,7 @@ log('acceleration ready')
 # Low-discrepancy cosine gather. Store first-hit patch indices for all
 # channels and rebounds. Dynamic geometry receives the field but does not
 # block light after a door has opened or a fabric shade is rolled up.
-rays=int(os.environ.get('GATHER','64'))
+rays=int(os.environ.get('GATHER','96'))
 def gather():
  h=np.empty((count,rays),dtype='i')
  t=(np.arange(rays,dtype=F)+.5)/rays
@@ -112,7 +112,7 @@ def emit(a,channel=None):
  take=np.where(ok)[0]
  if not len(take):return
  I=Q[take];normal=N[take];value=np.zeros(len(I),'f')
- samples=(28 if day else 1 if spot else 6 if point else 9)
+ samples=(44 if day else 1 if spot else 9 if point else 12)
  for k in range(samples):
   r=x+u*(2.*((k+.5)/samples)-1)+v*(2.*((.5+k*.61803399)%1)-1)-I
   r2=dot(r,r)
@@ -218,6 +218,40 @@ for a,mid,g,sl in jobs:
 for node in doc['nodes']:
  if node.get('name')=='Roof':
   node['extras']['spots']=[[round(float(x),5)for x in a['p']] for a in spots]
+# A single continuous finish rolls from the deck to the waste. The axial
+# contact mask of the raw export is unsuitable on that transition. Recover
+# homogeneous albedo and fit the broad, smooth transport field on the face.
+# A normal term separates opposite sides of the bowl without edge seams.
+for material,box in [('Corian',(-4.0,-2.34,.68,.842,-.336,.146)),
+                     ('Travertine',(.795,1.385,.774,.921,4.155,5.07))]:
+ indices=[];peak=np.zeros(3)
+ for att,mid,g,sl in jobs:
+  if mid!=material:continue
+  point=p[sl]
+  lo,hi,a,b,j,k=box
+  take=np.flatnonzero((point[:,0]>=lo-.0002)&(point[:,0]<=hi+.0002)&
+       (point[:,1]>=a)&(point[:,1]<=b)&(point[:,2]>=j-.0002)&(point[:,2]<=k+.0002)&(n[sl,1]>.19))
+  if not len(take):continue
+  peak=np.maximum(peak,c[sl][take].max(0))
+  indices.append((sl,att,take))
+ ids=np.concatenate([sl.start+take for sl,att,take in indices])
+ assert len(ids)>8000
+ pp=p[ids];nn=n[ids]
+ xyz=(pp-pp.mean(0))/np.maximum(.08,pp.std(0))
+ x,y,z=xyz.T
+ # Broad gradients from the windows and tap. Small-scale occlusion and
+ # glossy highlights are still evaluated from the current view.
+ design=np.column_stack((np.ones(len(x)),x,y,z,x*x,y*y,z*z,x*y,y*z,z*x,
+        x*x*z,z*z*x,x**3,z**3,nn,nn*x[:,None],nn*z[:,None],nn*y[:,None]))
+ vals=np.column_stack((field[ids],lamp[ids]))
+ fit=design@np.linalg.lstsq(design,vals,rcond=1.e-6)[0]
+ fit=np.clip(fit,0,vals.max(0))
+ field[ids]=fit[:,:6];lamp[ids]=fit[:,6]
+ for sl,att,take in indices:
+  col=get(att['COLOR_0'])
+  col[take,:3]=np.rint(peak*255*.969)
+  del col
+ log('continuous deck',material,len(ids),peak)
 log('spatial filter')
 for attr,mid,g,sl in jobs:
  if mid=='Floor' or g in ['Shell','Roof'] and mid=='Matte' and sl.stop-sl.start>3900:
@@ -240,7 +274,7 @@ import base64
 stations=json.loads((root.parent/'web'/'rooms.json').read_text())
 probes=V([[x,1.36,z] for _,x,z,*_ in stations])
 tree=cKDTree(probes[:,[0,2]])
-width=160
+width=192
 height=width//2
 az=((np.arange(width,dtype=F)+.5)/width-.5)*2*np.pi
 alt=((np.arange(height,dtype=F)+.5)/height-.5)*np.pi

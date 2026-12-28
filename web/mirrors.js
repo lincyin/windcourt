@@ -155,11 +155,13 @@ function glassMaterial(texture,uniforms){
 
 export function makeMirrors(gl,scene,model,touch){
  const faces=mirrorFaces(model)
- const large=faces.filter(f=>f.area>=.06),small=faces.filter(f=>f.area<.06)
- const mirrors=[large,small].filter(group=>group.length).map(group=>makePass(gl,scene,group,touch))
+ // Only the dominant vanity/cabinet surface earns a virtual camera.
+ // Small tabletop mirrors keep their polished, probe-lit silver surface.
+ const large=faces.filter(f=>f.area>=.06)
+ const mirrors=large.length?[makePass(gl,scene,large,touch)]:[]
  const panes=mirrorFaces(model,true)
  const glass=panes.length?makePass(gl,scene,panes,touch,glassLayer(model,panes)):null
- return (camera,walk,interacting,night=false)=>{
+ const update=(camera,walk,interacting,night=false)=>{
    const changed=gl.shadowMap.needsUpdate
    if(glass)glass.surface.visible=false
    for(const mirror of mirrors)mirror.surface.visible=false
@@ -170,6 +172,8 @@ export function makeMirrors(gl,scene,model,touch){
    }
    for(const mirror of mirrors)mirror.surface.visible=mirror.active
  }
+ if(DEBUG)update.report=()=>({visible:!!mirrors[0]?.active,real:large.length,silver:faces.length-large.length,updates:mirrors[0]?.updates})
+ return update
 }
 function makePass(gl,scene,faces,touch,glass=null){
  const target=new T.WebGLRenderTarget(1,1,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
@@ -186,7 +190,12 @@ function makePass(gl,scene,faces,touch,glass=null){
       varying vec2 coord;
       uniform sampler2D reflected;
       void main(){
-        gl_FragColor=vec4(texture2D(reflected,coord).rgb*vec3(.90,.925,.92)+vec3(.012),1.);
+        vec2 px=.34/vec2(textureSize(reflected,0));
+        vec2 dx=vec2(px.x,0.),dy=vec2(0.,px.y);
+        vec3 c=texture2D(reflected,coord).rgb*.40+
+           (texture2D(reflected,coord+dx).rgb+texture2D(reflected,coord-dx).rgb+
+            texture2D(reflected,coord+dy).rgb+texture2D(reflected,coord-dy).rgb)*.15;
+        gl_FragColor=vec4(c*vec3(.90,.925,.92)+vec3(.012),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -224,7 +233,7 @@ function makePass(gl,scene,faces,touch,glass=null){
     }
     return face
   }
-  const pass={surface,active:false,run:reflect}
+  const pass={surface,active:false,updates:0,run:reflect}
   return pass
   function reflect(camera,walk,interacting,changed){
     pass.active=false
@@ -257,10 +266,16 @@ function makePass(gl,scene,faces,touch,glass=null){
         return
       }
     }
+    // The stored map uses mirror-local coordinates, so it also stays
+    // aligned when the camera pans. Bound parallax lag when walking.
+    if(!glass&&interacting&&face===lastFace&&now-lastTime<(touch?66:32)&&eye.distanceToSquared(lastEye)<(touch?.0121:.0036)){
+      pass.active=true
+      return
+    }
     const threshold=glass?(interacting?(touch?.0225:.0081):.000064):(interacting?(touch?.0025:.0004):1e-10)
     if(stale||face!==lastFace||eye.distanceToSquared(lastEye)>threshold){
       const {n,d,right,up,left,bottom,width,height}=face
-      const scale=Math.min(gl.capabilities.maxTextureSize,glass?(touch?192:320):face.area<.06?(touch?176:320):(touch?640:1152))/Math.max(width,height)
+      const scale=Math.min(gl.capabilities.maxTextureSize,glass?(touch?224:384):(touch?784:1408))/Math.max(width,height)
       target.setSize(Math.ceil(width*scale),Math.ceil(height*scale))
       if(glass)glass.uniforms.blur.value.set(1.25/target.width,1.25/target.height)
       const distance=eye.dot(n)-d
@@ -285,7 +300,7 @@ function makePass(gl,scene,faces,touch,glass=null){
         for(const mesh of hidden)mesh.visible=true
         gl.setRenderTarget(previous)
       }
-      lastFace=face;lastEye.copy(eye)
+      pass.updates++;lastFace=face;lastEye.copy(eye)
       stale=false;lastTime=now
       surface.geometry=face.geometry
     }

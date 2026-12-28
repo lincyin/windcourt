@@ -107,6 +107,18 @@ for o in sc.objects:
         if any(tag in part.name.lower() for tag in ('妆台 · ','藏格 · ','sackit','atelier','公牛','意式咖啡机','at-lp120','ls3/5a','panthella','friheten','猫 · ','embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','my5','magic keyboard','magic trackpad')):
             featured=True;break
         part=part.parent
+    # Ship the sculpted rim, flanges and complete leaf blades. The plant UVs
+    # follow the actual ribs. Decimation can separate the stems from their tips.
+    blade=o.type=='MESH' and 'Leaf' in o.data.uv_layers
+    basin='圆弧一体盆' in o.name
+    rounded=any(m.type=='SUBSURF' for m in o.modifiers) and '挂衣' not in o.name
+    fitting='TOTO / finish' in o or '台灯' in o.name or '落水器' in o.name
+    soft=any(s in o.name for s in ('猫窝','软凳','边桌 · 亚光','泡棉','调节立柱','琴凳','花器','玻璃花筒','灯罩'))
+    if o.type=='CURVE' and (mid in ('stem','leaf3','bark') or '花器 · ' in o.name):
+        continue
+    if o.type=='CURVE' and ('水管' in o.name or mid in ('mirror-chrome','nickel08') or '存水弯' in o.name):
+        o.data.bevel_resolution=max(4,o.data.bevel_resolution)
+        continue
     if o.type=='CURVE':
         o.data.resolution_u=min(o.data.resolution_u,8 if featured else 5)
         o.data.bevel_resolution=min(o.data.bevel_resolution,2 if featured else 1 if c in ('3.4','11.3','7.4','6.4','8.3') else 0)
@@ -114,11 +126,11 @@ for o in sc.objects:
     profile=(mid in ('H3349 ST19','W1000','roman-white','quartz-light','corian-white','wood','oak','woodx','woody','porc','mirror-chrome','flush-white-25','tile') or c in ('3.4','7.4','8.3','11.3'))
     for mod in o.modifiers:
         if mod.type=='SUBSURF':
-            mod.show_viewport=n<=240 and (featured or c in ('9.4','3.4','10.3'))
+            mod.show_viewport=rounded or n<=240 and (featured or c in ('9.4','3.4','10.3'))
             mod.levels=min(1,mod.levels)
         if mod.type=='BEVEL':
             threshold=.00013 if featured else .00043 if profile else .0015
-            mod.show_viewport=(mod.width>=threshold and c not in ('2.1','4.3') and n<=384)
+            mod.show_viewport=(mod.width>=.00018 and (fitting or soft or rounded)) or (mod.width>=threshold and c not in ('2.1','4.3') and n<=384)
             if mod.show_viewport:
                 mod.segments=min(4 if featured or mod.width>.006 else 2 if profile else 1,mod.segments)
         if mod.type=='SOLIDIFY' and n>1300:mod.show_viewport=False
@@ -146,9 +158,14 @@ for o in sc.objects:
         if 'SACKit' in o.name:cap=n
         if '洞洞板' in o.name or '铁架' in o.name or o.get('Roman') or mid=='k16-brushed-sink':cap=n
         if any(t in o.name for t in ('MUJI','POÄNG','LYCKSELE','Jones · ')):cap=n
+        if c in ('8.1','10.1') and n>10000:cap=max(cap,18300)
+        if basin or blade or rounded or fitting or soft or c=='11.4':cap=n
         if n>cap*1.22:
             dec=o.modifiers.new('reduce','DECIMATE')
             dec.ratio=cap/n
+    if o.name.endswith(' · 陶盆') or (c=='10.3' and o.name in ('坐面','坐壳')) or 'Embody' in o.name and '扶手软垫' in o.name:
+        mod=o.modifiers.new('Profile continuity','SUBSURF')
+        mod.levels=1
 vl.update()
 deps=bpy.context.evaluated_depsgraph_get()
 print('READY',len(scene_objs),time.monotonic()-start,flush=True)
@@ -231,6 +248,8 @@ quartz=quartz_materials.pop()
 quartz_tint=list(quartz.diffuse_color[:3])
 slab_seen=set()
 quartz_seen=set()
+finishes['Leaf']=(.51,0,1)
+uvset=set(texnames)|{'Leaf'}
 palette={}
 def surface(m):
     if m in palette:return palette[m]
@@ -334,10 +353,14 @@ for obj,c in scene_objs:
         for k in np.unique(slots) if mult else (0,):
             mat=me.materials[k] if k<len(me.materials) else None
             mid,f,col=surface(mat)
+            if 'Leaf' in me.uv_layers and (mid.startswith(('foliage','twig','leaf','fern-')) or mid in ('ivory','petal')) and mid!='fern-rachis0':
+                f='Leaf'
+                print('LEAF UV',obj.name,mid,flush=True)
+            if '圆弧一体盆' in obj.name:print('PROFILE',obj.name,len(tris),'triangles',flush=True)
             face=tris[slots==k] if mult else tris
             idx=face.ravel()
             p=coords[idx];n=norm[idx]
-            arr=np.empty((len(idx),11 if f in texnames else 9),np.float32)
+            arr=np.empty((len(idx),11 if f in uvset else 9),np.float32)
             # Keep display surfaces separate after mobile 16-bit quantization.
             # Original gaps between artwork / backing are just 0.10–0.17 mm.
             if f in ('Display','Canvas'):p=p+n*.00063
@@ -345,7 +368,7 @@ for obj,c in scene_objs:
             if '键面印字' in obj.name:p[:,1]+=.00032
             if f=='Ports' and '部冲孔' in obj.name:p=p+n*.00041
             arr[:,:3]=np.round(p-origins.get(group,0.),5)
-            arr[:,3:6]=np.rint(n*480)/480
+            arr[:,3:6]=np.rint(n*4096)/4096
             arr[:,6:9]=np.clip(col,0,1)
             if mid=='blue' and 'Velour nap' in me.attributes:
                 nap=me.attributes['Velour nap']
@@ -361,12 +384,14 @@ for obj,c in scene_objs:
                 arr[:,6:9]=np.clip(color[point_ids,:3],0.,1.)
                 print('DESKTOP',len(color),'points',len(idx)//3,'triangles',flush=True)
             if mid=='gap' and c=='2.1':arr[:,6:9]=[.38,.275,.18]
-            if f in texnames:
+            if f in uvset:
                 x,y,z=p.T;dx,dy,dz=hi-lo
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
                 layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
                 if mid in ('maruni-oak','ux-papers'):assert layer in me.uv_layers
-                if f=='Quartz':
+                if f=='Leaf':
+                    u,v=get(me.uv_layers['Leaf'].data,'uv',2)[idx].T
+                elif f=='Quartz':
                     # Uniform submillimetre crystals, independent of the
                     # long-axis slab mapping used on the island and sills.
                     assert obj in quartz_objects and mat.original==quartz
@@ -449,7 +474,7 @@ assets={
  'folio':('Jones1856.jpg',(2560,2120)),
  'blackwood':('EGGER-H3349-ST19.jpg',(768,1536)),
  'papers':('ux_papers.jpg',(4096,4096)),
- 'board':('EGGER-H3349-ST19.jpg',(1024,2048)),
+ 'board':('EGGER-H3349-ST19.jpg',(1280,2560)),
  'wood':('oak_veneer_02_diff_4k.jpg',(1024,1024)),
  'table':('white_oak_veneer_diff_2k.jpg',(1024,1024)),
  # The 2 × 10 atlas allocates twice as many pixels/mm across the grain
@@ -457,7 +482,7 @@ assets={
  # physical texels without sacrificing length or clipping any plank.
  'floor':('powerdekor_oak.jpg',(4096,2048)),
  'wool':('poly_wool_herringbone_diff_2k.jpg',(768,768)),
- 'stone':('vein_cut.png',(2048,1024)),
+ 'stone':('vein_cut.png',(2560,1280)),
 }
 relief={}
 microfinish={}
@@ -468,7 +493,7 @@ def encode(px,quality=92):
     return raw.getvalue()
 
 def normalmap(key,h,amp):
-    dim=1024 if key=='stone' else 768
+    dim=1280 if key in ('stone','board') else 768
     size=np.array(h.shape[::-1])
     if max(size)>dim:
         h=np.asarray(Image.fromarray(h.astype('float32')).resize(tuple((size*dim/max(size)).astype(int)),Image.Resampling.LANCZOS))
@@ -501,7 +526,7 @@ def pattern(style):
             lut=np.rint(np.clip(np.where(adjusted<=.0031308,adjusted*12.92,
                 1.055*adjusted**(1/2.4)-.055)*255,0,255)).astype(np.uint8)
             print('FLOOR tone',gain.tolist(),flush=True)
-            return encode(lut[np.asarray(src),np.arange(3)],95)
+            return encode(lut[np.asarray(src),np.arange(3)],97)
         src=src.convert('RGB').resize(dim,Image.Resampling.LANCZOS)
         src=np.asarray(src,dtype='float32')
         if style in ('land','bloom','folio'):return encode(src,95)
@@ -602,9 +627,9 @@ def detail_surface(rows,g,f):
         e=more[:,:,:3]-np.roll(more[:,:,:3],-1,axis=1)
         lensq=np.sum(e*e,axis=-1)
         a2=np.linalg.norm(np.cross(e[:,0,:],e[:,1,:]),axis=1)
-        limit=.14 if f=='Floor' else .155 if g in ('Roof','Shell') else .16
+        limit=.118 if f=='Floor' else .119 if g in ('Roof','Shell') else .134
         keep=(lensq.max(1)<limit**2)
-        if g not in ('Roof','Shell'):keep|=a2<(.006 if f=='Floor' else .007)
+        if g not in ('Roof','Shell'):keep|=a2<(.005 if f=='Floor' else .006)
         else:keep|=(a2<.0005)
         parts.append(more[keep]);more=more[~keep]
         if not len(more):break
@@ -777,11 +802,11 @@ def indirect(v,g):
 
 # Spatially compact meshes keep off-camera rooms outside the draw list.
 def patches(v,t,g,f):
-    if g not in ('Interior','Roof','Shell') or len(t)<16000 or f in ('Desktop','Mirror','Glass','Shade','FlutedGlass'):
+    if g not in ('Interior','Roof','Shell') or len(t)<13000 or f in ('Desktop','Mirror','Glass','Shade','FlutedGlass'):
         yield slice(None),t
         return
     p=np.mean(v[t,:3],axis=1)
-    zone=np.floor(p[:,[0,2]]/2.25).astype(np.int32)
+    zone=np.floor(p[:,[0,2]]/1.90).astype(np.int32)
     code=zone[:,0]*16+zone[:,1]
     order=np.argsort(code,kind='stable')
     groups=np.split(order,1+np.flatnonzero(np.diff(code[order])))
@@ -871,7 +896,7 @@ for g,mats in sorted(groups.items()):
             part=v[sel]
             attrs=dict(POSITION=acc(part[:,:3],5126,3,True),NORMAL=acc(part[:,3:6],5126,3),COLOR_0=acc(color[sel],5123 if f=='Desktop' else 5121,4))
             attrs['_LAMP']=acc(irradiance[sel],5121,1)
-            if f in texnames:attrs['TEXCOORD_0']=acc(part[:,9:11],5126,2)
+            if f in uvset:attrs['TEXCOORD_0']=acc(part[:,9:11],5126,2)
             if g.startswith('Roman'):attrs['_LIFT']=acc(part[:,9:12],5126,3)
             prim=dict(attributes=attrs,material=matidx(f),indices=acc(tris.ravel(),5123 if len(part)<=65535 else 5125,1))
             node=dict(mesh=push('meshes',dict(primitives=[prim])))

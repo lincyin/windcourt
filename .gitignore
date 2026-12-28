@@ -5,3 +5,7 @@ dist/
 .DS_Store
 *.webloc
 *.log
+export/home.glb
+export/*.tmp.npy
+export/radiance.glb
+export/fixtures.json

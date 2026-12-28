@@ -1,9 +1,10 @@
 import * as T from 'three'
-// Contact shading in view space. Render only on demand; do not keep a history buffer.
+// Contact shading in view space. Accumulate subpixel samples only when
+// stationary. Each new view begins with a complete, independent exposure.
 export function ambient(gl,small){
   if(!gl.extensions.has('EXT_color_buffer_float'))return (scene,cam)=>gl.render(scene,cam)
   const depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
-  const buffer=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture,samples:Math.min(gl.capabilities.maxSamples,small?2:4)})
+  const buffer=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture,samples:Math.min(gl.capabilities.maxSamples,small?0:2)})
   // Keep linear view depth and contact occlusion separate from colour so
   // the edge-aware filter does not soften textile, wood or thin geometry.
   const ao=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGFormat,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
@@ -14,13 +15,13 @@ export function ambient(gl,small){
   const pass=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const material=new T.ShaderMaterial({
    depthTest:false,depthWrite:false,
-   uniforms:{taps:{value:24},zbuf:{value:depthTexture},size:{value:size},inv:{value:new T.Matrix4()},lens:{value:1},pers:{value:1}},
+   uniforms:{rotation:{value:0},taps:{value:24},zbuf:{value:depthTexture},size:{value:size},inv:{value:new T.Matrix4()},lens:{value:1},pers:{value:1}},
    vertexShader:'varying vec2 uvv;void main(){uvv=uv;gl_Position=vec4(position.xy,0.,1.);}',
    fragmentShader:`
     varying vec2 uvv;
     uniform mat4 inv;
     uniform vec2 size;
-    uniform float lens, pers;
+    uniform float lens, pers,rotation;
     uniform int taps;
     uniform highp sampler2D zbuf;
     vec3 viewPoint(vec2 f){
@@ -37,7 +38,7 @@ export function ambient(gl,small){
         vec3 n=cross(abs(L.z)<abs(R.z)?L:R,abs(B.z)<abs(T.z)?B:T);n*=inversesqrt(max(dot(n,n),1.e-23));
         float met=lens/mix(1.,-p.z,pers);
         float radius=clamp(met*mix(.56,.47,pers),7.,size.y*.32);
-        float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.283185;
+        float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.283185+rotation;
         vec2 v=vec2(cos(phase),sin(phase));
         float k=0.;
         int samples=taps;
@@ -86,14 +87,44 @@ export function ambient(gl,small){
         gl_FragColor=vec4(c,1.);
       }`
   })
-  const composite=new T.ShaderMaterial({
+  const history=halo()
+  const display=new T.ShaderMaterial({
     depthTest:false,depthWrite:false,
-    uniforms:{bloom:{value:seed.texture},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
+    uniforms:{source:{value:history.texture},res:{value:shape}},
+    vertexShader:material.vertexShader,
+    fragmentShader:`
+      varying vec2 uvv;
+      uniform sampler2D source;
+      uniform vec2 res;
+      void main(){
+        vec2 d=.98/res;
+        vec3 rgb=texture2D(source,uvv).rgb;
+        vec3 a=texture2D(source,uvv+d.xy*vec2(1.,0.)).rgb;
+        vec3 b=texture2D(source,uvv-d.xy*vec2(1.,0.)).rgb;
+        vec3 c=texture2D(source,uvv+d.xy*vec2(0.,1.)).rgb;
+        vec3 e=texture2D(source,uvv-d.xy*vec2(0.,1.)).rgb;
+        vec3 low=min(min(a,b),min(c,e)),high=max(max(a,b),max(c,e));
+        // Moderate contrast recovery on weave, leaf veins and wood grain.
+        // Never overshoot local bounds at a bright edge or a luminous strip.
+        float gain=.32/(1.+3.2*length(high-low));
+        rgb=clamp(rgb+gain*(rgb-.25*(a+b+c+e)),min(low,rgb),max(high,rgb));
+        gl_FragColor=vec4(rgb,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        gl_FragColor.rgb+=(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/280.;
+      }`
+  })
+  const composite=new T.ShaderMaterial({
+    transparent:true,blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
+    blendSrcAlpha:T.OneFactor,blendDstAlpha:T.ZeroFactor,
+    depthTest:false,depthWrite:false,
+    uniforms:{weight:{value:1},bloom:{value:seed.texture},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
     vertexShader:material.vertexShader,
     fragmentShader:`
     varying vec2 uvv;
     uniform vec2 size;
     uniform sampler2D image,shadow,bloom;
+    uniform float weight;
     void main(){
       vec3 rgb=texture2D(image,uvv).rgb;
       vec2 a=texture2D(shadow,uvv).rg;
@@ -120,23 +151,23 @@ export function ambient(gl,small){
       float coherence=length(range)/(length(mean)+.028);
       rgb=mix(rgb,mean,smoothstep(.12,.65,dev)*(1.-smoothstep(.07,.49,coherence)));
       float bright=dot(rgb,vec3(.23,.68,.09));
-      rgb*=exp(-acc.x/max(.001,acc.y)*vec3(.83,.9,.98)*(1.-smoothstep(.74,2.2,bright)));
-      rgb+=texture2D(bloom,uvv).rgb*.081;
-      // Sub-code-value dither suppresses banding in shallow gradients.
-      float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
-      gl_FragColor=vec4(rgb,1.);
+      rgb*=exp(-acc.x/max(.001,acc.y)*vec3(.96,1.0,1.06)*(1.-smoothstep(.74,2.2,bright)));
+      rgb+=texture2D(bloom,uvv).rgb*.089;
+      if(any(isnan(rgb))||any(isinf(rgb)))rgb=vec3(.18);
+      gl_FragColor=vec4(clamp(rgb,vec3(0.),vec3(9.)),weight);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-      gl_FragColor.rgb+=grain/300.;
     }
    `})
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),material)
   plane.frustumCulled=false;pass.add(plane)
-  return (scene,cam,moving)=>{
+  const samples=[[0,0],[.32,-.18],[-.32,.18],[.18,.32],[-.18,-.32],[.42,.38],[-.42,-.38]]
+  const saved=new T.Matrix4(),invSaved=new T.Matrix4()
+  function draw(scene,cam,moving,index=0){
      gl.getDrawingBufferSize(shape)
      const target=moving?preview:buffer,shadow=moving?quickAO:ao
      size.copy(shape)
-     if(moving)size.multiplyScalar(small?.73:.80).round()
+     if(moving)size.multiplyScalar(small?.75:gl.getPixelRatio()<1.3?.96:.81).round().max(new T.Vector2(1,1))
      else if(!small&&gl.getPixelRatio()<1.55){
        // Resolve fine handles and cabinet gaps on low-DPI monitors.
        const scale=Math.min(1.55/gl.getPixelRatio(),Math.sqrt(3800000/(shape.x*shape.y)))
@@ -147,10 +178,24 @@ export function ambient(gl,small){
      composite.uniforms.image.value=target.texture
      composite.uniforms.shadow.value=shadow.texture
      const u=material.uniforms
-     u.taps.value=moving?(small?8:11):(small?25:40)
+     draw.samples=small?3:shape.x*shape.y>4200000?5:7
+     u.taps.value=moving?(small?8:11):(small?19:26)
+     u.rotation.value=index*2.399963
+     // Offset only the projection. Leave camera pose, FOV and hit tests intact.
+     if(index){
+       saved.copy(cam.projectionMatrix);invSaved.copy(cam.projectionMatrixInverse)
+       const [x,y]=samples[index],offset=cam.isPerspectiveCamera?8:12
+       cam.projectionMatrix.elements[offset]+=2*x/size.x
+       cam.projectionMatrix.elements[offset+1]+=2*y/size.y
+       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
+     }
      u.inv.value.copy(cam.projectionMatrixInverse);u.pers.value=cam.isPerspectiveCamera?1:0
      u.lens.value=size.y*cam.projectionMatrix.elements[5]*.5
-     gl.setRenderTarget(target);gl.render(scene,cam)
+     try{
+       gl.setRenderTarget(target);gl.render(scene,cam)
+     }finally{
+       if(index){cam.projectionMatrix.copy(saved);cam.projectionMatrixInverse.copy(invSaved)}
+     }
      gl.setRenderTarget(shadow);plane.material=material;gl.render(pass,eye)
      const f=small?6:4,bw=Math.max(1,Math.ceil(size.x/f)),bh=Math.max(1,Math.ceil(size.y/f))
      seed.setSize(bw,bh);blur.setSize(bw,bh)
@@ -162,7 +207,20 @@ export function ambient(gl,small){
      gl.setRenderTarget(blur);gl.render(pass,eye)
      S.source.value=blur.texture;S.stepUV.value.set(0,1.65/bh)
      gl.setRenderTarget(seed);gl.render(pass,eye)
-     gl.setRenderTarget(null);plane.material=composite
+     plane.material=composite
+     composite.uniforms.weight.value=1/(index+1)
+     if(!moving){
+       history.setSize(shape.x,shape.y)
+       gl.setRenderTarget(history)
+       // Accumulate linear radiance by blending into one half-float target.
+       // No texture feedback and no previous pose survives the first sample.
+       const clear=gl.autoClear
+       gl.autoClear=index===0
+       try{gl.render(pass,eye)}finally{gl.autoClear=clear}
+       plane.material=display
+     }
+     gl.setRenderTarget(null)
      gl.render(pass,eye)
   }
+  return draw
 }
