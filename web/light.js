@@ -1,10 +1,37 @@
 import * as T from 'three'
+import {stillPattern,coverage,coverageBudget} from './sampling.js'
+
+// Detect a stair step from the cross gradient in perceptual luminance.
+// Filter along the edge tangent only. Aligned lines, fine symmetrical
+// strokes and low-contrast textures pass through unchanged.
+const edgeResolve=`
+  float edgeLuma(vec3 c){
+    float v=max(0.,dot(c,vec3(.23,.68,.09)));
+    return sqrt(v/(v+.48));
+  }
+  vec3 resolveEdge(sampler2D src,vec2 uv,vec2 px,vec3 center,
+                   vec3 right,vec3 left,vec3 up,vec3 down,float strength){
+    vec2 g=vec2(edgeLuma(right)-edgeLuma(left),edgeLuma(up)-edgeLuma(down));
+    float m=max(abs(g.x),abs(g.y));
+    float slope=min(abs(g.x),abs(g.y))/max(m,.0001);
+    float weight=strength*smoothstep(.045,.19,m)*smoothstep(.085,.56,slope);
+    if(weight<.004)return center;
+    vec2 t=vec2(g.y,-g.x)*(.62/m)*px;
+    vec3 a=textureLod(src,uv+t,0.).rgb,b=textureLod(src,uv-t,0.).rgb;
+    vec3 filtered=.5*(a+b);
+    if(any(isnan(filtered))||any(isinf(filtered)))return center;
+    return mix(center,filtered,weight);
+  }
+`
+
 // Contact shading in view space. Accumulate subpixel samples only when
 // stationary. Each new view begins with a complete, independent exposure.
 export function ambient(gl,small){
   if(!gl.extensions.has('EXT_color_buffer_float'))return (scene,cam)=>gl.render(scene,cam)
+  const limits=coverage(gl)
+  const limit=Math.min(gl.capabilities.maxTextureSize,gl.getContext().getParameter(gl.getContext().MAX_RENDERBUFFER_SIZE))
   const depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
-  const buffer=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture,samples:Math.min(gl.capabilities.maxSamples,small?0:2)})
+  const buffer=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture})
   // Keep linear view depth and contact occlusion separate from colour so
   // the edge-aware filter does not soften textile, wood or thin geometry.
   const ao=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGFormat,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
@@ -90,14 +117,16 @@ export function ambient(gl,small){
   const history=halo()
   const display=new T.ShaderMaterial({
     depthTest:false,depthWrite:false,
-    uniforms:{source:{value:history.texture},res:{value:shape}},
+    uniforms:{source:{value:history.texture},resolveStrength:{value:.06},res:{value:shape}},
     vertexShader:material.vertexShader,
     fragmentShader:`
       varying vec2 uvv;
       uniform sampler2D source;
       uniform vec2 res;
+      uniform float resolveStrength;
+      ${edgeResolve}
       void main(){
-        vec2 d=.98/res;
+        vec2 d=1./res;
         vec3 rgb=texture2D(source,uvv).rgb;
         vec3 a=texture2D(source,uvv+d.xy*vec2(1.,0.)).rgb;
         vec3 b=texture2D(source,uvv-d.xy*vec2(1.,0.)).rgb;
@@ -106,7 +135,8 @@ export function ambient(gl,small){
         vec3 low=min(min(a,b),min(c,e)),high=max(max(a,b),max(c,e));
         // Moderate contrast recovery on weave, leaf veins and wood grain.
         // Never overshoot local bounds at a bright edge or a luminous strip.
-        float gain=.32/(1.+3.2*length(high-low));
+        float gain=.21/(1.+5.*length(high-low));
+        rgb=resolveEdge(source,uvv,d,rgb,a,b,c,e,resolveStrength);
         rgb=clamp(rgb+gain*(rgb-.25*(a+b+c+e)),min(low,rgb),max(high,rgb));
         gl_FragColor=vec4(rgb,1.);
         #include <tonemapping_fragment>
@@ -118,13 +148,14 @@ export function ambient(gl,small){
     transparent:true,blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
     blendSrcAlpha:T.OneFactor,blendDstAlpha:T.ZeroFactor,
     depthTest:false,depthWrite:false,
-    uniforms:{weight:{value:1},bloom:{value:seed.texture},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
+    uniforms:{motionAA:{value:0},weight:{value:1},bloom:{value:seed.texture},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
     vertexShader:material.vertexShader,
     fragmentShader:`
     varying vec2 uvv;
     uniform vec2 size;
     uniform sampler2D image,shadow,bloom;
-    uniform float weight;
+    uniform float weight,motionAA;
+    ${edgeResolve}
     void main(){
       vec3 rgb=texture2D(image,uvv).rgb;
       vec2 a=texture2D(shadow,uvv).rg;
@@ -150,6 +181,7 @@ export function ambient(gl,small){
       float dev=length(rgb-mean)/(length(mean)+.028);
       float coherence=length(range)/(length(mean)+.028);
       rgb=mix(rgb,mean,smoothstep(.12,.65,dev)*(1.-smoothstep(.07,.49,coherence)));
+      if(motionAA>0.)rgb=resolveEdge(image,uvv,1./size,rgb,x,y,z,w,motionAA);
       float bright=dot(rgb,vec3(.23,.68,.09));
       rgb*=exp(-acc.x/max(.001,acc.y)*vec3(.96,1.0,1.06)*(1.-smoothstep(.74,2.2,bright)));
       rgb+=texture2D(bloom,uvv).rgb*.089;
@@ -161,32 +193,41 @@ export function ambient(gl,small){
    `})
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),material)
   plane.frustumCulled=false;pass.add(plane)
-  const samples=[[0,0],[.32,-.18],[-.32,.18],[.18,.32],[-.18,-.32],[.42,.38],[-.42,-.38]]
   const saved=new T.Matrix4(),invSaved=new T.Matrix4()
   function draw(scene,cam,moving,index=0){
      gl.getDrawingBufferSize(shape)
      const target=moving?preview:buffer,shadow=moving?quickAO:ao
-     size.copy(shape)
-     if(moving)size.multiplyScalar(small?.75:gl.getPixelRatio()<1.3?.96:.81).round().max(new T.Vector2(1,1))
-     else if(!small&&gl.getPixelRatio()<1.55){
-       // Resolve fine handles and cabinet gaps on low-DPI monitors.
-       const scale=Math.min(1.55/gl.getPixelRatio(),Math.sqrt(3800000/(shape.x*shape.y)))
-       if(scale>1.05)size.multiplyScalar(scale).round()
+     const samples=stillPattern(small,shape.x*shape.y)
+     const dpr=gl.getPixelRatio()
+     const nativeCoverage=coverageBudget(limits,small,true,shape.x*shape.y)
+     const scale=moving?(nativeCoverage?1:Math.min(1,Math.max(small?.84:.88,1.16/dpr))):
+       small?1:Math.max(1,Math.min(2.0/dpr,Math.sqrt(4200000/(shape.x*shape.y))))
+     size.copy(shape).multiplyScalar(Math.min(scale,limit/Math.max(shape.x,shape.y))).round()
+     size.x=Math.max(1,size.x);size.y=Math.max(1,size.y)
+     const msaa=moving?nativeCoverage:dpr>=1.55?0:coverageBudget(limits,small,false,size.x*size.y)
+     if(target.samples!==msaa){
+       target.dispose()
+       target.samples=msaa
      }
+     composite.uniforms.motionAA.value=moving?(msaa?.57:.83):0
+     if(typeof DEBUG!=='undefined'&&DEBUG)draw.stats={moving,msaa,width:size.x,height:size.y}
      target.setSize(size.x,size.y);shadow.setSize(size.x,size.y)
      material.uniforms.zbuf.value=target.depthTexture
      composite.uniforms.image.value=target.texture
      composite.uniforms.shadow.value=shadow.texture
      const u=material.uniforms
-     draw.samples=small?3:shape.x*shape.y>4200000?5:7
-     u.taps.value=moving?(small?8:11):(small?19:26)
+     draw.samples=samples.length
+     u.taps.value=moving?(small?8:11):(small?12:18)
      u.rotation.value=index*2.399963
      // Offset only the projection. Leave camera pose, FOV and hit tests intact.
      if(index){
        saved.copy(cam.projectionMatrix);invSaved.copy(cam.projectionMatrixInverse)
        const [x,y]=samples[index],offset=cam.isPerspectiveCamera?8:12
-       cam.projectionMatrix.elements[offset]+=2*x/size.x
-       cam.projectionMatrix.elements[offset+1]+=2*y/size.y
+       // Hardware coverage already spans part of the pixel. Avoid
+       // filtering it twice with a second full-pixel footprint.
+       const span=msaa?.68:1
+       cam.projectionMatrix.elements[offset]+=2*x*span/size.x
+       cam.projectionMatrix.elements[offset+1]+=2*y*span/size.y
        cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
      }
      u.inv.value.copy(cam.projectionMatrixInverse);u.pers.value=cam.isPerspectiveCamera?1:0
@@ -217,6 +258,9 @@ export function ambient(gl,small){
        const clear=gl.autoClear
        gl.autoClear=index===0
        try{gl.render(pass,eye)}finally{gl.autoClear=clear}
+       // At native resolution let subpixel coverage take over from the
+       // first-frame filter so settled linework keeps its contrast.
+       display.uniforms.resolveStrength.value=msaa?.12:Math.max(.06,.84/(index+1))
        plane.material=display
      }
      gl.setRenderTarget(null)

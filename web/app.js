@@ -513,11 +513,15 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
     const half=Math.tan(T.MathUtils.degToRad(long/2))
     return T.MathUtils.radToDeg(2*Math.atan(half/Math.max(1,aspect)))
  }
+ const maxBufferEdge=Math.min(gl.capabilities.maxTextureSize,gl.getContext().getParameter(gl.getContext().MAX_RENDERBUFFER_SIZE))
  function shape(){
     const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h
-    const dpr=Math.min(devicePixelRatio,touch?3:2.5,Math.sqrt((touch?2800000:6400000)/(w*h)),gl.capabilities.maxTextureSize/Math.max(w,h))
+    const dpr=Math.min(devicePixelRatio,touch?3:2.5,Math.sqrt((touch?2800000:6400000)/(w*h)),maxBufferEdge/Math.max(w,h))
     if(gl.getPixelRatio()!==dpr||gl.domElement.width!==Math.floor(w*dpr)||gl.domElement.height!==Math.floor(h*dpr)){
       gl.setDrawingBufferSize(w,h,dpr)
+      // Three floors the canvas size but rounds the default viewport.
+      // Pin its far edge to the last pixel even at fractional page zoom.
+      gl.setViewport(0,0,canvas.width/dpr,canvas.height/dpr)
     }
     eye.aspect=orbit.aspect=ratio
     eye.fov=lens(73+Math.min(5,12*Math.abs(Math.log2(ratio))),ratio)
@@ -825,7 +829,7 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
  window.addEventListener('blur',()=>{calibrate();release()})
  window.addEventListener('resize',shape)
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
- if(DEBUG)globalThis.testView={lamps,report:()=>({done:stable,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
+ if(DEBUG)globalThis.testView={lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
  mode(false)
  state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
 }

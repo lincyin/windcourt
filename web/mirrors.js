@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {coverage} from './sampling.js'
 
 const V=T.Vector3
 
@@ -176,7 +177,11 @@ export function makeMirrors(gl,scene,model,touch){
  return update
 }
 function makePass(gl,scene,faces,touch,glass=null){
- const target=new T.WebGLRenderTarget(1,1,{type:gl.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType})
+ // The mirror texture is cached across subpixel passes. Its reflected
+ // contours need coverage at capture time. Night glass stays diffused.
+ const hdr=gl.extensions.has('EXT_color_buffer_float')
+ const samples=hdr&&!glass&&!touch?coverage(gl).pair:0
+ const target=new T.WebGLRenderTarget(1,1,{type:hdr?T.HalfFloatType:T.UnsignedByteType,samples})
   const surface=new T.Mesh(faces[0].geometry,glass?glassMaterial(target.texture,glass.uniforms):new T.ShaderMaterial({
     uniforms:{reflected:{value:target.texture}},
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-3,

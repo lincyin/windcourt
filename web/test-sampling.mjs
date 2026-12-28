@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict'
+import {coverage,coverageBudget,stillPattern} from './sampling.js'
+
+for(const [small,pixels,count] of [[true,800000,9],[false,4200000,9],[false,1900000,13]]){
+  const points=stillPattern(small,pixels)
+  assert.equal(points.length,count)
+  assert.deepEqual(points[0],[0,0])
+  for(const axis of [0,1]){
+    const bins=points.map(p=>Math.floor((p[axis]+.5)*count))
+    assert.deepEqual(bins.sort((a,b)=>a-b),Array.from({length:count},(_,i)=>i))
+  }
+  for(const [x,y] of points)assert(points.some(([u,v])=>u===-y&&v===x))
+}
+function gpu(color,depth){
+  return coverage({capabilities:{maxSamples:4},getContext:()=>({
+    RGBA16F:1,DEPTH_COMPONENT24:2,
+    getInternalformatParameter:(_,f)=>new Int32Array(f===1?color:depth)
+  })})
+}
+const both=gpu([2,4],[4,2]),quad=gpu([4],[2,4])
+assert.deepEqual(both,{pair:2,quad:4})
+assert.deepEqual(gpu([4],[2]),{pair:0,quad:0})
+assert.equal(coverageBudget(both,false,true,1000000),4)
+assert.equal(coverageBudget(both,false,true,4000000),2)
+assert.equal(coverageBudget(quad,false,true,4000000),0)
+assert.equal(coverageBudget(quad,true,true,1200000),0)
+assert.equal(coverageBudget(both,true,true,900000),2)
+assert.equal(coverageBudget(both,true,false,900000),0)
+console.log('Balanced subpixel samples and colour/depth coverage budgets verified')
