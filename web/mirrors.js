@@ -64,7 +64,8 @@ function mirrorFaces(model,glazing=false){
       }
       const d=a.dot(n)
       let face=groups.find(f=>f.n.dot(n)>.99999&&Math.abs(f.d-f.n.dot(a))<.001)
-      if(!face)groups.push(face={n,d,verts:[],area:0})
+      if(!face)groups.push(face={n,d,verts:[],area:0,panels:new Set()})
+      if(mesh.parent.userData.fixture)face.panels.add(mesh.parent)
       face.verts.push(a,b,c)
       face.area+=t.getArea()
     }
@@ -251,6 +252,9 @@ function makePass(gl,scene,faces,touch,glass=null){
     let face,nearest=touch?2.4:3
     if(glass)face=chooseGlass(camera)
     else for(const f of faces){
+      // An extended cabinet uses the local silver finish until its mirror
+      // doors form a single plane again. Never draw the old plane in midair.
+      if(f.panels.size&&Array.from(f.panels).some(panel=>panel.rotation.y!==0))continue
       const distance=f.mid.distanceTo(eye)
       if(distance<nearest&&eye.dot(f.n)-f.d>.05&&frustum.intersectsBox(f.box)){
         face=f;nearest=distance

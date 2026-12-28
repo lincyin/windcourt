@@ -64,6 +64,28 @@ for name,root in casements.items():
         tags[child]=name
     print('CASEMENT',name,origins[name].tolist(),len(root.children_recursive),flush=True)
 
+# Keep the local coordinates for each moving assembly. Navigation only
+# treats actual passage doors as automatic, never storage or appliances.
+units={o.name:o for o in sc.objects if o.type=='EMPTY' and 'Cabinet38' in o}
+for name,root in units.items():
+    origins[name]=(axis@np.asarray(root.matrix_world.translation)).round(6)
+    extra[name]={'fixture':json.loads(root['Cabinet38'])}
+    for child in root.children_recursive:tags[child]=name
+# Keep contents out of the draw list until an associated front opens.
+# A drawer owns its own cargo. Shared shelf items stay in world space.
+bins={}
+for obj in sc.objects:
+    if not obj.get('Inside38') or obj.hide_render:continue
+    keys=tuple(k if k.startswith('Fit') else 'Unit'+k for k in obj['Inside38'].split())
+    assert all(k in origins for k in keys)
+    parent=tags.get(obj)
+    assert not parent or parent in keys,(obj.name,parent,keys)
+    name=bins.setdefault((keys,parent),'Contents%03d'%len(bins))
+    tags[obj]=name
+    extra[name]={'inside':list(keys),'owner':parent or ''}
+    origins[name]=np.zeros(3)
+print('FITTINGS',len(units),'COMPARTMENTS',len(bins),flush=True)
+
 def material_id(m):
     return m.get('Finish ID','') if m else ''
 
@@ -1080,6 +1102,8 @@ for g,mats in sorted(groups.items()):
     if g=='Roof':
         group['extras']={'deck':[-3.465,-.955,-4.81,-3.749,.080],'coves':[[round(float(x),5)for x in (*p,h if i==0 else -h)]for t,p,i,h,_ in light_sources if t=='cove' and i!=1 and p[1]>2.35]}
         print('COVE lines',len(group['extras']['coves']))
+    if g in extra and 'inside' in extra[g]:group.update(translation=origins[g].tolist(),extras=extra[g])
+    if g in units:group.update(translation=origins[g].tolist(),extras=extra[g])
     if g in casements:group.update(translation=origins[g].tolist())
     if g in controls:
         labels=dict(Entry='入户门',Kitchen='厨房移门',Door00='次卧门',Door01='客卫门',Door02='书房门',Door03='主卧门',Door04='主卫门',Door05='储物间左门',Door06='储物间右门',Fit19='洗手台侧柜',Fit13='熨衣柜左门',Fit14='熨衣柜右门')

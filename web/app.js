@@ -1,3 +1,4 @@
+import {createCabinets,pantryDrag} from './cabinets.js'
 import {loadPacket} from './packet.js'
 import {prepareVisibility} from './visibility.js'
 import {createCasements} from './casements.js'
@@ -122,7 +123,9 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    }
    d.box.setFromObject(d.g)
  }
- const actions=gates.concat(shades)
+ const meshToGate=new Map()
+ const cabinetry=createCabinets(model,meshToGate,t,gates)
+ const actions=gates.concat(shades,cabinetry.panels)
  const center=new T.Box3().setFromObject(model).getCenter(new V())
  const orbit=new T.PerspectiveCamera(41,1,.12,145)
  const ortho=new T.OrthographicCamera(-9,9,9,-9,.04,100)
@@ -132,7 +135,6 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  let camera=orbit,walk=false,flat=false,dirty=false,pristine=true,room=1,yaw=0,pitch=0,prev=0,helpTimer
  let destination=null
  const pointers=new Map(),keys=new Set()
- const meshToGate=new Map()
  for(const d of gates){
     d.g.traverse(o=>meshToGate.set(o,d))
     d.box.setFromObject(d.g).translate(d.from.clone().negate())
@@ -528,10 +530,15 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const recent=prev>0&&now-prev<105
    const dt=Math.min(.06,Math.max(.008,(now-prev)/1000));prev=now
    if(casements.step(dt,reduce)){reflectionDirty=sunDirty=true;redraw()}
-   for(const d of actions)if(d.u!==d.to){
+   const fittings=cabinetry.step(dt,reduce)
+   if(fittings.active)redraw()
+   // Reuse the sun cache through the sweep, refresh the final contact shadow.
+   if(fittings.settled)reflectionDirty=sunDirty=true
+   for(const d of actions)if(!d.f&&d.u!==d.to){
      d.u=reduce?d.to:clamp(d.u+Math.sign(d.to-d.u)*dt*(d.folds?1.22:2.6),0,1);if(d.folds)fold(d,d.u*d.u*(3-2*d.u));else updateDoor(d)
      if(d.u!==d.to)redraw()
    }
+   cabinetry.sync()
    if(walk){
      const speed=dt*(keys.has('ShiftLeft')?2.7:1.45)
      const value=k=>+(keys.has(k))
@@ -569,8 +576,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  // Navigation and doors. Speculative probes never change a door's state.
  let waitingForDoor=false
  function passDoors(x,z,X,Z,action){
-   for(const d of gates){
-     const {g,c,s,box:b,radius:r}=d
+   for(const list of [gates,cabinetry.blockers])for(const d of list){
+     const {g,c,s,radius:r}=d,b=d.obstacle||d.box
      if(action==='plan'&&d.automatic&&d.u<1)continue
      const u=x-g.position.x,v=z-g.position.z,U=X-g.position.x,V=Z-g.position.z
      if(Math.min(u,U)>r||Math.max(u,U)<-r||Math.min(v,V)>r||Math.max(v,V)<-r)continue
@@ -852,7 +859,9 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  }
  let lastTap=null
  function activate(d){
-   d.manual=true;d.automatic=false;d.to=+!d.to
+   d.manual=true;d.automatic=false
+   if(d.f)cabinetry.toggle(d)
+   else d.to=+!d.to
    lastTap=null;destination=null;hideHelp();redraw()
  }
  const doorPrompt=createDoorPrompt({canvas,eye,gates:actions,meshToGate,pick,activate,
@@ -881,6 +890,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      walkTo(hit.point.x,hit.point.z)
    }
  }
+ pantryDrag({canvas,cabinets:cabinetry,camera:()=>camera,locked,activate,
+   pick:(e,d)=>meshToGate.get(pick(e)?.object)===d,
+   motion:finished=>{destination=null;hideHelp();if(finished)reflectionDirty=sunDirty=true;requestMotion()}
+ })
  const distance=()=>{const [a,b]=pointers.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
  canvas.addEventListener('pointerdown',e=>{
    if(locked()){
@@ -960,7 +973,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  window.addEventListener('blur',()=>{calibrate();release()})
  window.addEventListener('resize',shape)
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
- if(DEBUG)globalThis.testView={casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
+ if(DEBUG)globalThis.testView={cabinetry,meshToGate,casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
  mode(false)
  state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
 }
