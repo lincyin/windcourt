@@ -1,6 +1,6 @@
 # windcourt
 
-Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points. Revision 20 adds a raised storage floor, independently adjustable Roman shades, and updated kitchen, bedroom, and study furniture.
+Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points. Revision 21 matches both reeded shower screen frames to the brushed gunmetal shower fittings. The guest shower wall remains flush with no recessed shelf. The main bathroom retains its shower niche.
 
 ## Controls
 
