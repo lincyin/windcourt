@@ -922,7 +922,7 @@ def ambient(v,g,f,faces):
     v[ids,6:9]*=1.-(1.-occlusion[:,None])*np.array([.96,1.,1.035])
 
 # A one-byte light field captures the installed sources at the geometry itself.
-# It stays inside the encrypted model. No lamp layout is shipped in the JS.
+# The lamp layout travels with the model, separate from the viewer code.
 light_sources=[]
 for obj in bpy.data.objects:
     if obj.type=='LIGHT' and '深杯' in obj.name and obj.data.type=='SPOT':

@@ -1,21 +1,27 @@
-import {userInfo} from 'node:os'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import {createDecipheriv} from 'node:crypto'
-const key=fs.readFileSync('.key'),file=fs.readFileSync('dist/public/index.html','utf8').match(/view-[a-f0-9]{12}\.bin/)[0]
-const blob=fs.readFileSync('dist/public/'+file), dec=createDecipheriv('aes-256-gcm',key,blob.subarray(0,12))
-dec.setAuthTag(blob.subarray(-16))
-const orig=Buffer.concat([dec.update(blob.subarray(12,-16)),dec.final()])
-assert(orig.equals(fs.readFileSync('dist/dev/scene.bin')))
-assert(orig.subarray(4+orig.readUInt32LE()).equals(fs.readFileSync('house.glb')))
-const en=JSON.parse(fs.readFileSync('en.json'))
-assert.deepEqual(JSON.parse(orig.subarray(4,4+orig.readUInt32LE())).en,en)
-const site=JSON.parse(fs.readFileSync('site.json'))
-assert.deepEqual(JSON.parse(orig.subarray(4,4+orig.readUInt32LE())).site,site)
-const labels=[...Object.values(en.doors),...Object.values(en.lights),...Object.values(en.rooms).filter(s=>s.includes(' '))]
-const hidden=['site.json',JSON.stringify(site.trees),...labels,key,key.toString('hex'),key.toString('base64url'),key.toString('base64'),'/Users/',userInfo().username,'海文','Windcourt','windcourt','主卧台盆','衣帽间','玄关','客卫','餐厅','lighting.json','zones.json','rooms.json','nav.json',...JSON.parse(fs.readFileSync('lighting.json')).rooms.flat().map(([,name])=>name),fs.readFileSync('nav.json').subarray(30,144)]
-for(const name of [file,'index.html','NOTICE.txt']){
- const b=fs.readFileSync('dist/public/'+name)
- hidden.forEach((s,i)=>assert(!b.includes(s),name+' failed check '+i))
+import {createHash} from 'node:crypto'
+
+const dir='dist/public/'
+const html=fs.readFileSync(dir+'index.html','utf8')
+const [file]=new Set(html.match(/scene-[a-f0-9]{16}\.bin/g))
+assert(file,'Expected a relative scene packet')
+assert.deepEqual(fs.readdirSync(dir).sort(),['NOTICE.txt','index.html',file])
+for(const entry of fs.readdirSync(dir))assert(fs.lstatSync(dir+entry).isFile())
+assert(!/testView|crypto\.subtle\.decrypt|noKey|Unable to unlock the model|包含密钥|id="asset"/.test(html))
+const bytes=fs.readFileSync(dir+file)
+assert.equal(file,'scene-'+createHash('sha256').update(bytes).digest('hex').slice(0,16)+'.bin')
+const end=4+bytes.readUInt32LE()
+const data=JSON.parse(bytes.subarray(4,end))
+const fields=['rooms','nav','lighting','zones','en','site']
+assert.deepEqual(Object.keys(data),fields)
+for(const name of fields)assert.deepEqual(data[name],JSON.parse(fs.readFileSync(name+'.json')))
+assert(bytes.subarray(end).equals(fs.readFileSync('house.glb')))
+assert(!bytes.includes('.blend'))
+assert(!/\.blend\b/.test(html))
+for(const payload of [bytes,Buffer.from(html)]){
+  for(const marker of ['/Users/','file:///','github_pat_','-----BEGIN PRIVATE KEY-----']){
+    assert(!payload.includes(marker),'Unexpected source metadata in Pages output')
+  }
 }
-console.log('Authenticated, byte-for-byte identical to the latest model. No local names, key, unencrypted map or room labels.')
+console.log('Public build verified. The viewer loads the current model directly.')

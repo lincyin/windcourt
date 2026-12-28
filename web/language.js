@@ -1,11 +1,7 @@
-// Public controls only. Room, door and circuit labels travel with the sealed model.
 const messages={
   title:['全屋 3D','3D home tour'],
   loading:['加载中','Loading the model'],
-  noKey:['请使用包含密钥的完整链接打开。','Open the full link, including the access key.'],
-  secure:['请在支持安全连接的浏览器中打开。','Open this page over HTTPS in a supported browser.'],
   download:['加载失败，请刷新重试。','Download failed. Refresh the page to try again.'],
-  unlock:['无法解锁，请检查链接是否完整。','Unable to unlock the model. Check that the link is complete.'],
   webgl:['浏览器未启用 WebGL 2，请开启硬件加速后重试。','WebGL 2 is unavailable. Enable hardware acceleration and try again.'],
   failed:['无法加载模型，请用新版浏览器刷新重试。','Unable to load the model. Try again in an up-to-date browser.'],
   canvas:['三维模型。拖动旋转，滚轮缩放，双击进入房间。点击门扇开关门，漫游时也可点击提示或按 F 键。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 L 打开灯光控制，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。',

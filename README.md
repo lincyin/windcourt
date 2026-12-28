@@ -1,8 +1,10 @@
 # windcourt
 
+[Open the 3D tour](https://lincyin.github.io/windcourt/) in a WebGL 2 browser. The public viewer loads the apartment directly, with no sign-in or access key.
+
 Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points.
 
-The tour follows the first Chinese or English entry in your browser’s language preferences. It uses Simplified Chinese for all Chinese locales and defaults to English if neither language is listed. Changing the language keeps your view, open panels and light settings intact. Both languages’ room, door and light names are encrypted with the model in the online version.
+The tour follows the first Chinese or English entry in your browser’s language preferences. It uses Simplified Chinese for all Chinese locales and defaults to English if neither language is listed. Changing the language keeps your view, open panels and light settings intact.
 
 The compass turns with the camera. Its red tip always points north, toward the kitchen windows. The trees are illustrative, with taller crowns on the north side and lower ones close to sill height elsewhere. From the fifth floor, overlapping crowns hide the trunks. More distant leaves soften progressively, while nearby window hardware and indoor plants remain sharp. The floor plan hides the garden.
 
@@ -44,7 +46,7 @@ npm ci
 npm run offline
 ```
 
-Open `web/dist/offline/index.html` directly. This file contains a readable copy of the apartment. Keep it private.
+Open `web/dist/offline/index.html` directly. The standalone file includes the model and works without a network connection.
 
 ## Rebuild the geometry
 
@@ -68,17 +70,19 @@ npm run build
 npm run offline
 ```
 
-## Publish an encrypted build
+## Publish with GitHub Pages
 
-Keep the existing `web/.key` in the local build directory to preserve previously shared links. If it is missing, the sealed build creates a new random key.
+The workflow in [pages.yml](.github/workflows/pages.yml) runs the tests and builds the public tour on pushes to `main`. It publishes only `web/dist/public`. The build includes the viewer, the model with its navigation and lighting data, and the license notice. Changes to the model produce a new content-based filename.
+
+To check a release locally, run the following from the repository root.
 
 ```sh
 cd web
-npm run build
-npm run sealed
-node security.mjs
+npm ci
+npm test
+npm run pages
 ```
 
-The public site needs only the bundled HTML, the encrypted data file it references, the license notice, and the Pages configuration file. Keep previous encrypted data files available for cached pages. The link fragment carries the decryption key. Anyone with the complete link can read the model. Never commit the key, a complete link, or the offline build.
+Serve `web/dist/public` over HTTP for a browser preview. Keep the Blender project, plans, reference images and any old access links out of the repository.
 
 The viewer uses Three.js and meshoptimizer. See [NOTICE.txt](NOTICE.txt) for their licenses. The oak finish uses wood scans from [Poly Haven](https://polyhaven.com/). The book on the dining table uses a spread from [The Grammar of Ornament, Owen Jones, 1856](https://library.si.edu/digital-library/book/grammarornament00jone), digitized by Smithsonian Libraries.

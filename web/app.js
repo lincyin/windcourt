@@ -29,12 +29,9 @@ function setNight(value){
  refreshLight?.()
 }
 async function open(){
- let k
- if(SITE){
-   if(!/^#[\w-]{43}$/.test(location.hash))throw 'noKey'
-   if(!crypto.subtle)throw 'secure'
-   k=await crypto.subtle.importKey('raw',b64(location.hash.slice(1)),{name:'AES-GCM'},false,['decrypt'])
-   window.onhashchange=()=>location.reload()
+ // Discard the legacy access fragment so copied links stay public and short.
+ if(/^#[\w-]{43}$/.test(location.hash) && location.protocol==='https:'){
+   history.replaceState(null,'',location.pathname+location.search)
  }
  const local=$('#asset')
  let buf
@@ -43,10 +40,6 @@ async function open(){
    const r=await fetch(PACKET,{credentials:'omit',referrerPolicy:'no-referrer'})
    if(!r.ok)throw 'download'
    buf=await r.arrayBuffer()
- }
- if(k){
-   try{buf=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(buf,0,12)},k,new Uint8Array(buf,12))}
-   catch(e){throw 'unlock'}
  }
  const n=new DataView(buf).getUint32(0,true),cfg=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n)))
  if(!canvas.getContext('webgl2',{alpha:true,antialias:true}))throw 'webgl'
@@ -58,7 +51,7 @@ open().catch(e=>{
  state.hidden=false
  delete state.dataset.label
  state.removeAttribute('aria-label')
- state.dataset.text=['noKey','secure','download','unlock','webgl'].includes(e)?e:'failed'
+ state.dataset.text=['download','webgl'].includes(e)?e:'failed'
  state.textContent=t(state.dataset.text)
 })
 function viewer(model,{rooms,nav,lighting,zones,en,site}){
