@@ -4,6 +4,12 @@ Explore a furnished apartment from above, switch to a floor plan, or walk throug
 
 The tour follows the first Chinese or English entry in your browser’s language preferences. It uses Simplified Chinese for all Chinese locales and defaults to English if neither language is listed. Changing the language keeps your view, open panels and light settings intact. Both languages’ room, door and light names are encrypted with the model in the online version.
 
+The compass turns with the camera. Its red tip always points north, toward the kitchen windows. The trees are illustrative, with taller crowns on the north side and lower ones close to sill height elsewhere. The floor plan hides the garden.
+
+Revision 30 adds two top-hung windows to the second bedroom. Click or tap either pane or its lower handle. The handle turns first, then the bottom edge swings out. Select it again to close. The 18-degree opening is a visual estimate.
+
+Storage has two custom-width wire racks inspired by [IKEA OMAR](https://www.ikea.com/gb/en/p/omar-1-shelf-section-s69829083/) and a larger pegboard. The island has a bowl of fruit modeled after the [Marimekko Oiva / Räsymatto serving bowl](https://www.marimekko.com/eu_en/oiva-rasymatto-serving-bowl-white-black-069899-191).
+
 Revision 28 replaces the two stem lamps with freestanding shades. The study has an [Audo Copenhagen Hashira](https://audocph.com/products/hashira-floor-lamp) in natural linen on a low ash base. A white [Artemide Chimera](https://www.artemide.it/en/subfamily/31959/chimera) stands by the bedroom window. The model uses the [original 180 cm profile](https://www.deplain.com/media/productfile/a/r/artemide-chimera-data-sheet.pdf). Both fixtures have the same controls as before. Finishes and light distribution are approximate.
 
 Revision 27 places a gray-green [Louis Poulsen AJ Floor](https://www.louispoulsen.com/en-gb/c/indoor-lighting/floor-lamps/aj-floor-lamp?v=90328-5744171931-04) beside the study sofa and [Isamu Noguchi’s Akari 14A](https://shop.noguchi.org/products/akari-14a) by the main bedroom window. The AJ directs light onto the seat. The Akari diffuses it through a ribbed paper shade. These models use published dimensions and product photos, with approximate finishes and lighting. Select **Reading lamp** or **Window floor lamp** in the room’s light panel to try either one.

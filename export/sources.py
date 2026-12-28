@@ -1,7 +1,7 @@
 """Export the evaluated daytime and evening light rigs for the web bake.
 
 Run from work with
-./revbl checks/v20/export/sources.py checks/v20/Windcourt-v20.blend
+./revbl checks/v30/export/sources.py checks/v30/Windcourt-v30.blend
 
 All positions, radii and half vectors are in web metres, all angles in
 radians. The emitting normal is dir, opposite to the cross product of

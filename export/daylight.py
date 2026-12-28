@@ -39,7 +39,7 @@ for i in doc['scenes'][0]['nodes']:
   f=get(t['indices']).reshape(-1,3).astype('i')+total
   if name in ('Shell','Roof','Interior','Upper') and 'alphaMode' not in m and mid not in ('Opal','Light','Downlight'):
    opaque.append(f)
-  if mid in ('Matte','Satin','Tile','Board','Floor','Travertine','Quartz','Corian','Oak','Gloss','Textile','Acoustic','Velvet','Fur','Loop','Wool','BlackBoard','Table','Earthenware'):rings.append(f)
+  if mid.startswith('Fruit') or mid in ('Matte','Satin','Tile','Board','Floor','Travertine','Quartz','Corian','Oak','Gloss','Textile','Acoustic','Velvet','Fur','Loop','Wool','BlackBoard','Table','Earthenware'):rings.append(f)
   if mid=='Floor':c*=.51
   if mid in ('Board','Oak','Table'):c*=.81
   positions.append(p);normals.append(norm);albedo.append(c)
@@ -54,14 +54,25 @@ for i in doc['scenes'][0]['nodes']:
 p=np.concatenate(positions);n=np.concatenate(normals);c=np.concatenate(albedo);lamp=np.concatenate(legacy);free=np.concatenate(mobile)
 tris=np.concatenate(opaque)
 A,B,C=p[tris].transpose(1,0,2)
-tris=tris[ln(np.cross(B-A,C-A))>.000069]
+# Near the bowl, keep triangles below the furniture cut-off and use
+# 2 mm surface cells. This preserves peel, stem and foot contact shadows.
+fruit=np.concatenate([p[sl] for _,mid,_,sl in jobs if mid.startswith('Fruit')])
+lower=fruit.min(0)-V([.135,.10,.135]);upper=fruit.max(0)+V([.135,.06,.135])
+fine=np.all((p>=lower)&(p<=upper),axis=1)
+small=fine[tris].all(1)
+tris=tris[ln(np.cross(B-A,C-A))>np.where(small,1.e-9,.000069)]
 del A,B,C,opaque,positions,normals,albedo,legacy,mobile
 # Share near-identical samples on small geometry. Keep the two sides of
 # thin sheets separated, including parallel finishes only millimetres apart.
 key=np.column_stack((np.rint(p/.016),np.rint(n*6.5))).astype('i2')
+key[fine,:3]=np.rint(p[fine]/.002)
+# Keep spatial bins for the two resolutions disjoint.
+key[fine,1]+=10000
 _,ids,index=np.unique(key.view('V12').reshape(-1),return_index=True,return_inverse=True)
 index=index.ravel().astype('i')
 P=p[ids];N=n[ids];Q=P+.005*N
+Q[fine[ids]]=P[fine[ids]]+.00052*N[fine[ids]]
+log('fruit and surroundings',len(fruit),fine[ids].sum(),'samples',small.sum(),'fine triangles')
 count=len(P)
 log('samples',count,'vertices',total,'occluders',len(tris))
 s=rtcore_scene.EmbreeScene()

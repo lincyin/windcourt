@@ -53,6 +53,17 @@ for k,(o,p) in controls.items():
     assert any(extra[k].get('slide',[])) or abs(extra[k].get('openAngle',0))>1
 print('MOTION',extra,flush=True)
 
+# Windows animate about a horizontal hinge. Leave the handles at their
+# own pivots so the viewer can attach them to the moving sash and turn
+# them independently. Do not classify these as passage doors.
+casements={o['Casement ID']:o for o in sc.objects if o.type=='EMPTY' and 'Casement ID' in o}
+assert set(casements)=={'GuestSash01','GuestSash02','GuestHandle01','GuestHandle02'},set(casements)
+for name,root in casements.items():
+    origins[name]=(axis@np.asarray(root.matrix_world.translation)).round(6)
+    for child in root.children_recursive:
+        tags[child]=name
+    print('CASEMENT',name,origins[name].tolist(),len(root.children_recursive),flush=True)
+
 def material_id(m):
     return m.get('Finish ID','') if m else ''
 
@@ -102,6 +113,9 @@ for o in sc.objects:
     scene_objs.append((o,c))
     part=o
     botanical=any(material_id(s.material).startswith('fern-') for s in o.material_slots)
+    # Keep the small stems, stippled fruit skins and patterned bowl intact.
+    if tags.get(o) in casements:continue
+    if any(material_id(s.material).startswith('fruit30-') for s in o.material_slots):continue
     featured=botanical or mid.startswith('lamp28-') or o.name.startswith(('Chimera · ','Hashira · ')) or o.get("Pantry item") or mid.startswith(('washer-','weiyi-','library-','evedal-','aesop-'))
     while part is not None:
         if any(tag in part.name.lower() for tag in ('homepod 2','妆台 · ','藏格 · ','sackit','atelier','公牛','意式咖啡机','at-lp120','ls3/5a','panthella','friheten','猫 · ','embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','my5','magic keyboard','magic trackpad')):
@@ -284,7 +298,17 @@ texnames['Acoustic']='knit'
 kind['marimekko-ink']='Oiva'
 finishes['Oiva']=(.205,.01,1.)
 texnames['Oiva']='oiva'
-uvset=set(texnames)|{'Leaf'}
+# The source contains individual fruit albedos, plus shallow procedural
+# bump. Leave the albedo on its native vertices and supply a periodic
+# tangent-space normal map for grain that is finer than a vertex interval.
+skin_grain={'FruitApple':(.00042,.029),'FruitPear':(.00056,.047),'FruitMandarin':(.00106,.097)}
+for m in bpy.data.materials:
+    mid=material_id(m)
+    if mid.startswith('fruit30-'):
+        key='Fruit'+''.join(part.capitalize() for part in mid[8:].split('-'))
+        assert key.isascii() and key.isalnum()
+        kind[mid]=key
+uvset=set(texnames)|{'Leaf'}|set(skin_grain)
 palette={}
 def surface(m):
     if m in palette:return palette[m]
@@ -294,6 +318,9 @@ def surface(m):
         co=list(b.inputs['Base Color'].default_value[:3]);r=b.inputs['Roughness'].default_value;metal=b.inputs['Metallic'].default_value
     else:co=[.84,.89,.89];r=.5;metal=0.
     f=kind.get(mid,'Chrome' if metal>.77 else 'Alloy' if metal>.22 else 'Matte' if r>.55 else 'Gloss' if r<.28 else 'Satin')
+    if mid.startswith('fruit30-'):
+        assert b and f.startswith('Fruit')
+        finishes[f]=(float(r),float(metal),1.)
     if mid in ('catfur','catdark','catlight'):co=[.84,.82,.78]
     if mid=='floor':co=[1.,1.,1.]
     if mid=='H3349 ST19':co=[1.,1.,1.]
@@ -356,6 +383,18 @@ def plank_edges(rows):
     plank_trim+=1
     return np.concatenate((tris[~deck],ring[np.asarray(faces)])).reshape(-1,rows.shape[1])
 
+def skin_uv(mesh,idx,diameter,offset):
+    # Ellipsoidal coordinates in object space keep the north pole on
+    # the stem even if individual fruits have been rotated.
+    xyz=get(mesh.vertices,'co',3)
+    xyz=(xyz-(xyz.max(0)+xyz.min(0))*.5)/np.maximum(np.ptp(xyz,axis=0),1.e-6)
+    a,b,h=xyz[get(mesh.loops,'vertex_index',1,np.int32).ravel()[idx]].T
+    u=(np.arctan2(b,a)/math.tau+.5).reshape(-1,3)
+    u+=((np.ptp(u,axis=1)>.5)[:,None] & (u<.5))
+    v=.5-np.arctan2(h,np.hypot(a,b))/math.pi
+    turns=max(1,round(math.pi*diameter/.0512))
+    return u.ravel()*turns+offset,v*(turns*.5)
+
 groups=defaultdict(lambda:defaultdict(list));stats=Counter()
 for obj,c in scene_objs:
     e=obj.evaluated_get(deps)
@@ -406,6 +445,14 @@ for obj,c in scene_objs:
             arr[:,:3]=np.round(p-origins.get(group,0.),5)
             arr[:,3:6]=np.rint(n*4096)/4096
             arr[:,6:9]=np.clip(col,0,1)
+            if f.startswith('Fruit'):
+                source=me.color_attributes.get('Fruit')
+                if source:
+                    assert source.domain=='POINT' and source.data_type=='FLOAT_COLOR'
+                    point_ids=get(me.loops,'vertex_index',1,np.int32).ravel()[idx]
+                    arr[:,6:9]=np.clip(get(source.data,'color',4)[point_ids,:3],0.,1.)
+                if f in skin_grain:assert source,mid
+                print('FRUIT',obj.name,mid,f,len(face),lo.tolist(),hi.tolist(),flush=True)
             if mid=='blue' and 'Velour nap' in me.attributes:
                 nap=me.attributes['Velour nap']
                 assert nap.domain=='POINT'
@@ -426,7 +473,9 @@ for obj,c in scene_objs:
                 layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
                 if f=='Oiva':layer='Oiva'
                 if mid in ('maruni-oak','ux-papers'):assert layer in me.uv_layers
-                if f=='Leaf':
+                if f in skin_grain:
+                    u,v=skin_uv(me,idx,.5*(dx+dz),float(lo[0]*81.7)%1.)
+                elif f=='Leaf':
                     u,v=get(me.uv_layers['Leaf'].data,'uv',2)[idx].T
                     # The two patterned cultivars keep their stripes and margins
                     # in the vertex colors without needing another draw call.
@@ -566,6 +615,29 @@ def normalmap(key,h,amp):
     raw=np.stack((-nx*amp,ny*amp,np.ones_like(nx)),axis=-1)
     raw/=np.linalg.norm(raw,axis=-1,keepdims=True)
     relief[key]=encode((raw+1)*127.5,90)
+
+def skin_maps(key):
+    # One 51.2 mm seamless tile. A raised lip around each randomly
+    # dispersed pit is strongest on mandarin peel. Keep the apple glossy.
+    pitch,amplitude=skin_grain[key]
+    rng=np.random.default_rng(30401+int(pitch*1.e6))
+    side=512
+    count=round((.0512/pitch)**2)
+    seeds=np.zeros((side,side),np.float32)
+    np.add.at(seeds,(rng.integers(side,size=count),rng.integers(side,size=count)),rng.uniform(.55,1.25,count))
+    f=np.fft.fftfreq(side)
+    q=(f[:,None]**2+f**2)*(math.tau*pitch*.19/.0001)**2
+    height=np.fft.ifft2(np.fft.fft2(seeds)*(np.exp(-2.*q)-np.exp(-.5*q))).real
+    dx=np.roll(height,-1,1)-np.roll(height,1,1)
+    dy=np.roll(height,-1,0)-np.roll(height,1,0)
+    slope=np.clip(np.stack((-dx,dy),axis=-1)*(amplitude/dx.std()),-.42,.42)
+    normal=np.concatenate((slope,np.ones_like(dx[:,:,None])),axis=-1)
+    normal/=np.linalg.norm(normal,axis=-1,keepdims=True)
+    # A restrained amber tint in the dimples keeps the natural mottling
+    # visible when a diffuse sky supplies most of the incident light.
+    pit=np.clip((-height/height.std()-1.25)/3.,0.,1.)
+    tint=(1.-.64*pit[:,:,None]*np.array([.60,.75,.87]))**(1/2.2)
+    return encode((normal+1.)*127.5,96),encode(tint*255.,94)
 
 def pattern(style):
     if style in ('linen-glow','opal-glow','ash'):
@@ -726,7 +798,7 @@ from mathutils.bvhtree import BVHTree
 
 def detail_surface(rows,g,f):
     # Broad flat geometry needs a few more samples to retain contact shadows.
-    if g in controls or f not in ('Matte','Satin','Oak','Board','BlackBoard','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware'):return rows
+    if g in origins or f not in ('Matte','Satin','Oak','Board','BlackBoard','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware'):return rows
     tris=rows.reshape(-1,3,rows.shape[1])
     p=tris[:,:,:3]
     a2=np.linalg.norm(np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]),axis=1)
@@ -775,7 +847,7 @@ def detail_surface(rows,g,f):
 def shadow_volume():
     opaque=[]
     for name,mats in groups.items():
-        if name in controls:continue
+        if name in origins:continue
         for f,parts in mats.items():
             if finishes[f][2]<1 or f in ('Light','Opal','Floor','Hashira','Chimera'):continue
             for a in parts:
@@ -800,7 +872,7 @@ def directions(n):
 volume=shadow_volume()
 rays=directions(26)
 def ambient(v,g,f,faces):
-    if g in controls or f not in ('Matte','Satin','Oak','Board','BlackBoard','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware','Textile','Loop','Velvet','Wool'):return
+    if g in origins or f not in ('Matte','Satin','Oak','Board','BlackBoard','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware','Textile','Loop','Velvet','Wool'):return
     norm=v[:,3:6]
     # Only axial or nearly axial faces. For curved fabric use geometric self shading.
     axis=np.argmax(np.abs(norm),axis=1)
@@ -906,7 +978,7 @@ def indirect(v,g):
             cone=cone*cone*(3.-2.*cone)
             q=power*cone*(.12+.88*lam)*2.06/(1.54+dist2)
             # Occlude direct downlight using the same static BVH as daylight.
-            if g not in controls:
+            if g not in origins:
                 ids=np.flatnonzero(q>.04)
                 if len(ids):
                     r=ray[ids];t=d[ids]
@@ -965,6 +1037,12 @@ def matidx(f):
         key=texnames[f]; roughness=relief[key]
         img=push('images',dict(bufferView=store(roughness),mimeType='image/jpeg'))
         m['normalTexture']=dict(index=push('textures',dict(sampler=sampler,source=img)),scale=1.)
+    if f in skin_grain:
+        normal,tint=skin_maps(f)
+        img=push('images',dict(bufferView=store(tint),mimeType='image/jpeg'))
+        pbr['baseColorTexture']=dict(index=push('textures',dict(sampler=1,source=img)))
+        img=push('images',dict(bufferView=store(normal),mimeType='image/jpeg'))
+        m['normalTexture']=dict(index=push('textures',dict(sampler=1,source=img)),scale=1.)
     if alpha<1:m['alphaMode']='BLEND'
     if f=='Opal':m['emissiveFactor']=[1.,.77,.48]
     if f=='Light':m['emissiveFactor']=[1.,.8,.52]
@@ -975,13 +1053,14 @@ def matidx(f):
     materials[f]=push('materials',m)
     return materials[f]
 
-assert set(groups)==set(controls)|{'Interior','Roof','Upper','Shell','RomanEast','RomanSouth'}
+assert set(groups)==set(origins)|{'Interior','Roof','Upper','Shell','RomanEast','RomanSouth'}
 total=0
 for g,mats in sorted(groups.items()):
     group=dict(name=g,children=[])
     if g=='Roof':
         group['extras']={'deck':[-3.465,-.955,-4.81,-3.749,.080],'coves':[[round(float(x),5)for x in (*p,h if i==0 else -h)]for t,p,i,h,_ in light_sources if t=='cove' and i!=1 and p[1]>2.35]}
         print('COVE lines',len(group['extras']['coves']))
+    if g in casements:group.update(translation=origins[g].tolist())
     if g in controls:
         labels=dict(Entry='入户门',Kitchen='厨房移门',Door00='次卧门',Door01='客卫门',Door02='书房门',Door03='主卧门',Door04='主卫门',Door05='储物间左门',Door06='储物间右门',Fit19='洗手台侧柜',Fit13='熨衣柜左门',Fit14='熨衣柜右门')
         extra[g]['label']=labels.get(g,'衣帽间柜门')
@@ -1006,8 +1085,9 @@ for g,mats in sorted(groups.items()):
         ambient(v,g,f,faces)
         if f=='Desktop':
             assert len(v)==321*181 and len(faces)==320*180*2
-        peak=65535 if f=='Desktop' else 255
-        color=np.full((len(v),4),peak,np.uint16 if f=='Desktop' else np.uint8)
+        deep_color=f=='Desktop' or f in skin_grain
+        peak=65535 if deep_color else 255
+        color=np.full((len(v),4),peak,np.uint16 if deep_color else np.uint8)
         color[:,:3]=np.rint(peak*np.clip(v[:,6:9],0,1))
         irradiance=indirect(v,g)
         # Linear smoothing on each face. Don't interpolate occlusion across corners.
@@ -1021,7 +1101,7 @@ for g,mats in sorted(groups.items()):
             irradiance=np.rint(field).astype(np.uint8)
         for sel,tris in patches(v,faces,g,f):
             part=v[sel]
-            attrs=dict(POSITION=acc(part[:,:3],5126,3,True),NORMAL=acc(part[:,3:6],5126,3),COLOR_0=acc(color[sel],5123 if f=='Desktop' else 5121,4))
+            attrs=dict(POSITION=acc(part[:,:3],5126,3,True),NORMAL=acc(part[:,3:6],5126,3),COLOR_0=acc(color[sel],5123 if deep_color else 5121,4))
             attrs['_LAMP']=acc(irradiance[sel],5121,1)
             if f in uvset:attrs['TEXCOORD_0']=acc(part[:,9:11],5126,2)
             if g.startswith('Roman'):attrs['_LIFT']=acc(part[:,9:12],5126,3)
@@ -1030,7 +1110,8 @@ for g,mats in sorted(groups.items()):
             group['children'].append(push('nodes',node))
             total+=len(tris)
 assert sum(m['name']=='Travertine' for m in doc['materials'])==1
-assert {'Quartz','Corian','Tile','Earthenware'}.issubset(materials)
+assert {'Quartz','Corian','Tile','Earthenware','Oiva'}.issubset(materials)
+assert set(skin_grain)<=set(materials),set(skin_grain)-set(materials)
 if any(material_id(o.active_material)=='ux-papers' for o in sc.objects):
     assert 'Papers' in materials
     print('PAPER WEB',sum(material_id(o.active_material)=='ux-papers' for o,c in scene_objs),'papers, sRGB 4096',flush=True)

@@ -1,3 +1,6 @@
+import {createCasements} from './casements.js'
+import {makeCompass} from './compass.js'
+import {makeGarden} from './garden.js'
 import {localize} from './language.js'
 import {lightingPanel} from './switches.js'
 import {makeMirrors} from './mirrors.js'
@@ -58,7 +61,8 @@ open().catch(e=>{
  state.dataset.text=['noKey','secure','download','unlock','webgl'].includes(e)?e:'failed'
  state.textContent=t(state.dataset.text)
 })
-function viewer(model,{rooms,nav,lighting,zones,en}){
+function viewer(model,{rooms,nav,lighting,zones,en,site}){
+ const compass=makeCompass(site.north,onChange)
  const roomName=i=>translated(en.rooms,rooms[i][0])
  const grid=createNav(nav), scene=new T.Scene(),gl=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
  const draw=ambient(gl,touch);const light=new T.HemisphereLight(0xfffaff,0xffe3c5,1.15),sun=new T.DirectionalLight(0xfff1da,1.95)
@@ -76,6 +80,8 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
  scene.environmentIntensity=.38
  scene.add(model,light,sun)
  model.updateMatrixWorld(true)
+ const casements=createCasements(model)
+ const garden=makeGarden(scene,site.trees,touch)
  const group=n=>model.getObjectByName(n),roof=group('Roof'),upper=group('Upper')
  const gates=model.children.filter(g=>g.userData.openAngle||g.userData.slide).map(g=>({g,from:g.position.clone(),u:0,to:0,box:new T.Box3()}))
  const shades=model.children.filter(g=>g.name.startsWith('Roman')).map(g=>{
@@ -349,7 +355,7 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
    scene.background=night?(walk?dusk:dim):(walk?bright:pale)
    for(const m of lit){
      if(m.name==='Shade'){m.opacity=night?.86:.82;m.emissive.setRGB(1,.97,.915);m.emissiveIntensity=night?.017:.43}
-     if(m.name==='Window'){m.emissive.setRGB(1,.99,.97);m.emissiveIntensity=night?0:1.5}
+     if(m.name==='Window'){m.emissive.setRGB(1,.99,.97);m.emissiveIntensity=night?0:.14}
      if(m.name==='Light'){m.emissiveIntensity=night?5.2:1.68;m.emissive.setRGB(1,night?.675:.8,night?.36:.52)}
      if(m.name==='Downlight'){m.emissive.setRGB(1,.72,.47);m.emissiveIntensity=night?6:4.1}
      if(m.name==='Opal'){m.emissiveIntensity=night?2.86:1.65;m.emissive.setRGB(1,.685,.393)}
@@ -414,6 +420,7 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
    dirty=false
    const recent=prev>0&&now-prev<105
    const dt=Math.min(.06,Math.max(.008,(now-prev)/1000));prev=now
+   if(casements.step(dt,reduce)){gl.shadowMap.needsUpdate=true;redraw()}
    for(const d of actions)if(d.u!==d.to){
      d.u=reduce?d.to:clamp(d.u+Math.sign(d.to-d.u)*dt*(d.folds?1.22:2.6),0,1);if(d.folds)fold(d,d.u*d.u*(3-2*d.u));else updateDoor(d)
      if(d.u!==d.to)redraw()
@@ -436,6 +443,8 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
    }
    const moving=now<activeUntil
    camera.updateMatrixWorld()
+   compass(camera)
+   garden.update(camera,walk,flat,night)
    reflect(camera,walk,moving,night)
    passIndex=0
    draw(scene,camera,moving,passIndex)
@@ -717,7 +726,7 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
  function pick(e){
    ray.setFromCamera(point(e),camera)
    let hits=[]
-   model.traverseVisible(o=>{if(o.isMesh&&(meshToGate.has(o)||o.material.opacity>.25))ray.intersectObject(o,false,hits)})
+   model.traverseVisible(o=>{if(o.isMesh&&(casements.has(o)||meshToGate.has(o)||o.material.opacity>.25))ray.intersectObject(o,false,hits)})
    return hits[0]
  }
  let lastTap=null
@@ -735,6 +744,7 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
  })
  function tap(e){
    const t=performance.now(),hit=pick(e)
+   if(casements.toggle(hit?.object)){lastTap=null;destination=null;hideHelp();redraw();return}
    const d=meshToGate.get(hit?.object)
    if(d){activate(d);return}
    if(walk&&resumeLook&&e.pointerType==='mouse'){grab();return}
@@ -829,7 +839,7 @@ function viewer(model,{rooms,nav,lighting,zones,en}){
  window.addEventListener('blur',()=>{calibrate();release()})
  window.addEventListener('resize',shape)
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
- if(DEBUG)globalThis.testView={lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
+ if(DEBUG)globalThis.testView={casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
  mode(false)
  state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
 }

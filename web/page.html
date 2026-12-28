@@ -116,11 +116,28 @@ body.night #switch-list [aria-checked=true] i:before{background:#392d1d}
  :lang(en) #rooms{grid-template-columns:repeat(2,minmax(0,1fr))}
  :lang(en) #panel header{margin-inline:0}
 }
+#compass{pointer-events:none;position:absolute;top:max(20px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));width:74px;aspect-ratio:1;border-radius:50%;background:rgba(255,255,253,.90);box-shadow:0 2px 8px #24190910,0 0 0 1px #30261612;color:#423f39;--heading:0rad;--north:#b04430;opacity:0}
+body.ready #compass{opacity:1}
+body.night #compass{background:#222326e8;color:#eeece7;--north:#ff957c;box-shadow:0 0 0 1px #ffffff2b}
+#compass>div{position:absolute;inset:0;transform:rotate(var(--heading))}
+#compass span{position:absolute;width:20px;height:20px;top:calc(50% - 10px);left:calc(50% - 10px);font:550 10.5px/20px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;text-align:center;transform:rotate(calc(-1 * var(--heading)))}
+#compass span:nth-of-type(1){top:calc(14% - 10px);font-weight:700;color:var(--north)}
+#compass span:nth-of-type(2){left:calc(86% - 10px)}
+#compass span:nth-of-type(3){top:calc(86% - 10px)}
+#compass span:nth-of-type(4){left:calc(14% - 10px)}
+#compass svg{display:block;width:100%;height:100%}
+@media(max-width:540px),(max-height:520px){#compass{width:61px;right:max(13px,env(safe-area-inset-right));top:max(13px,env(safe-area-inset-top))}#compass span{font-size:9.5px}}
 </style></head>
 <body>
 <canvas data-label="canvas" tabindex="0"></canvas>
 <div id="state" role="status" data-label="loading"></div>
 <button id="doorAction" type="button" aria-keyshortcuts="F" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h14v17M6 4l8-2v20l-8-1M11 12v1"/></svg><span aria-live="polite"></span><kbd aria-hidden="true">F</kbd></button>
+<div id="compass" role="img"><div aria-hidden="true">
+<svg viewBox="0 0 74 74"><circle cx="37" cy="37" r="26.5" stroke="currentColor" stroke-opacity=".38" stroke-width="1.35" stroke-linecap="round" stroke-dasharray="0.12 41.506" transform="rotate(45 37 37)" fill="none"/>
+<path fill="currentColor" opacity=".5" d="M32.6 37 37 55 41.4 37 37 39Z"/>
+<path fill="var(--north)" d="M32.6 37 37 19 41.4 37 37 35Z"/>
+<circle fill="currentColor" cx="37" cy="37" r="1.5"/></svg><span></span><span></span><span></span><span></span>
+</div></div>
 <aside hidden>
 <div id="help" role="status"></div>
 <div id="rooms" role="group" data-label="rooms" hidden></div>
