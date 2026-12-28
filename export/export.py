@@ -104,7 +104,7 @@ for o in sc.objects:
     botanical=any(material_id(s.material).startswith('fern-') for s in o.material_slots)
     featured=botanical or o.get("Pantry item") or mid.startswith(('washer-','weiyi-','library-','evedal-','aesop-'))
     while part is not None:
-        if any(tag in part.name.lower() for tag in ('妆台 · ','藏格 · ','sackit','atelier','公牛','意式咖啡机','at-lp120','ls3/5a','panthella','friheten','猫 · ','embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','my5','magic keyboard','magic trackpad')):
+        if any(tag in part.name.lower() for tag in ('homepod 2','妆台 · ','藏格 · ','sackit','atelier','公牛','意式咖啡机','at-lp120','ls3/5a','panthella','friheten','猫 · ','embody','studio display','studio-display','studio_display','studiodisplay','hiroshima','my5','magic keyboard','magic trackpad')):
             featured=True;break
         part=part.parent
     # Ship the sculpted rim, flanges and complete leaf blades. The plant UVs
@@ -155,7 +155,7 @@ for o in sc.objects:
         if '滴孔' in o.name:cap=4000
         if '频闪测速标' in o.name:cap=5000
         if mid.startswith(('library-','weiyi-','evedal-')):cap=n
-        if 'SACKit' in o.name:cap=n
+        if 'SACKit' in o.name or mid.startswith(('homepod-','bes876-')):cap=n
         if '洞洞板' in o.name or '铁架' in o.name or o.get('Roman') or mid=='k16-brushed-sink':cap=n
         if any(t in o.name for t in ('MUJI','POÄNG','LYCKSELE','Jones · ')):cap=n
         if c in ('8.1','10.1') and n>10000:cap=max(cap,18300)
@@ -207,6 +207,8 @@ finishes.update({'ApplianceGlass':(.15,.025,1.),'ApplianceEnamel':(.28,.055,1.),
 kind.update({'k16-white-glass':'ApplianceGlass','k16-white-enamel':'ApplianceEnamel','k16-appliance-controls':'Controls',
     'k16-brushed-sink':'Stainless','display-aluminium':'Aluminium','display-border':'BlackGlass','display-optics':'Optics','display-i-o':'Ports'})
 finishes.update({'Smoke':(.088,.085,.245),'Opal':(.33,0,1)})
+kind.update({'homepod-knit':'Acoustic','homepod-glass':'ApplianceGlass','homepod-rubber':'Matte','homepod-ink':'Satin',
+             'bes876-satin':'Brushed','bes876-trim':'Chrome','bes876-smoke':'Smoke','bes876-dial':'Satin'})
 kind.update({'evedal-smoke':'Smoke','evedal-opal':'Opal','evedal-wood':'Oak','evedal-brass':'Brushed','evedal-base':'Gloss'})
 kind.update({'pantry-amber':'Glass','panthella-opal':'Opal','lens':'Downlight'})
 finishes['Downlight']=(.25,0,1.)
@@ -249,6 +251,8 @@ quartz_tint=list(quartz.diffuse_color[:3])
 slab_seen=set()
 quartz_seen=set()
 finishes['Leaf']=(.51,0,1)
+finishes['Acoustic']=(.8,.0,1.)
+texnames['Acoustic']='knit'
 uvset=set(texnames)|{'Leaf'}
 palette={}
 def surface(m):
@@ -365,7 +369,8 @@ for obj,c in scene_objs:
             # Original gaps between artwork / backing are just 0.10–0.17 mm.
             if f in ('Display','Canvas'):p=p+n*.00063
             if f=='Desktop':p=p+n*.00036
-            if '键面印字' in obj.name:p[:,1]+=.00032
+            if '键面印字' in obj.name or mid=='homepod-ink':p[:,1]+=.00032
+            if mid.startswith(('homepod-','bes876-')):print('ACCENT',mid,len(face),lo,hi,flush=True)
             if f=='Ports' and '部冲孔' in obj.name:p=p+n*.00041
             arr[:,:3]=np.round(p-origins.get(group,0.),5)
             arr[:,3:6]=np.rint(n*4096)/4096
@@ -391,6 +396,11 @@ for obj,c in scene_objs:
                 if mid in ('maruni-oak','ux-papers'):assert layer in me.uv_layers
                 if f=='Leaf':
                     u,v=get(me.uv_layers['Leaf'].data,'uv',2)[idx].T
+                elif f=='Acoustic':
+                    assert 'Upholstery' in me.uv_layers
+                    u,v=get(me.uv_layers['Upholstery'].data,'uv',2)[idx].T
+                    u=u*(144/(8*math.tau*.071))
+                    v=v/(8*.0045)
                 elif f=='Quartz':
                     # Uniform submillimetre crystals, independent of the
                     # long-axis slab mapping used on the island and sills.
@@ -503,6 +513,19 @@ def normalmap(key,h,amp):
     relief[key]=encode((raw+1)*127.5,90)
 
 def pattern(style):
+    if style=='knit':
+        # Use the same eight diamonds per tile as the acoustic fabric in Cycles.
+        image=bpy.data.images['HomePod · Acoustic mesh / 8']
+        assert image.packed_file and tuple(image.size)==(512,512)
+        tex=np.empty(512*512*4,dtype='f')
+        image.pixels.foreach_get(tex)
+        h=tex.reshape(512,512,4)[::-1,:,0]
+        assert h.max()>.75 and h.min()<.02
+        h=np.array(Image.fromarray(h).resize((256,256),Image.Resampling.LANCZOS)).clip(0,1)
+        t=np.clip(h/.84,0.,1.)
+        shade=140+114*(t*t*(3-2*t))
+        normalmap(style,shade,.007)
+        return encode(np.repeat(shade[:,:,None],3,axis=2),97)
     if style in assets:
         filename,dim=assets[style]
         src=Image.open(io.BytesIO(bpy.data.images[filename].packed_file.data))
@@ -823,7 +846,7 @@ texture={};materials={}
 def matidx(f):
     if f in materials:return materials[f]
     rough,metal,alpha=finishes[f]
-    sampler=1 if f=='Travertine' else 0
+    sampler=1 if f in ('Travertine','Acoustic') else 0
     pbr=dict(baseColorFactor=[1,1,1,alpha],metallicFactor=metal,roughnessFactor=rough)
     if f in texnames:
         key=texnames[f]
@@ -838,7 +861,7 @@ def matidx(f):
         img=push('images',dict(bufferView=store(microfinish[key]),mimeType='image/jpeg'))
         pbr['metallicRoughnessTexture']=dict(index=push('textures',dict(sampler=sampler,source=img)))
     m=dict(name=f,pbrMetallicRoughness=pbr,doubleSided=True)
-    if f in ('Board','BlackBoard','Travertine','Quartz','Textile','Loop','Velvet','Wool','Stainless'):
+    if f in ('Board','BlackBoard','Travertine','Quartz','Textile','Loop','Velvet','Wool','Acoustic','Stainless'):
         key=texnames[f]; roughness=relief[key]
         img=push('images',dict(bufferView=store(roughness),mimeType='image/jpeg'))
         m['normalTexture']=dict(index=push('textures',dict(sampler=sampler,source=img)),scale=1.)

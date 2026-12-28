@@ -38,7 +38,7 @@ for i in doc['scenes'][0]['nodes']:
   f=get(t['indices']).reshape(-1,3).astype('i')+total
   if name in ('Shell','Roof','Interior','Upper') and 'alphaMode' not in m and mid not in ('Opal','Light','Downlight'):
    opaque.append(f)
-  if mid in ('Matte','Satin','Tile','Board','Floor','Travertine','Quartz','Corian','Oak','Gloss','Textile','Velvet','Fur','Loop','Wool','BlackBoard','Table','Earthenware'):rings.append(f)
+  if mid in ('Matte','Satin','Tile','Board','Floor','Travertine','Quartz','Corian','Oak','Gloss','Textile','Acoustic','Velvet','Fur','Loop','Wool','BlackBoard','Table','Earthenware'):rings.append(f)
   if mid=='Floor':c*=.51
   if mid in ('Board','Oak','Table'):c*=.81
   positions.append(p);normals.append(norm);albedo.append(c)

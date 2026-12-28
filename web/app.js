@@ -158,7 +158,7 @@ function viewer(model,{rooms,nav,lighting,zones}){
    if(!o.geometry.getAttribute('_circuit')||!o.geometry.getAttribute('_share')||!o.geometry.getAttribute('_sky')||!o.geometry.getAttribute('_flux'))throw new Error("Missing irradiance")
    const metal=['Alloy','Chrome','Polished','Brushed','Stainless','Aluminium','BlackGlass','ApplianceGlass','Mirror'].includes(m.name)
    const bounce=['Satin','Matte','Gloss','Board','Tile'].includes(m.name)
-   const cloth=['Textile','Wool','Loop','Velvet','Fur'].includes(m.name)
+   const cloth=['Textile','Wool','Loop','Velvet','Fur','Acoustic'].includes(m.name)
    const leaf=m.name==='Leaf'
    const mirror=m.name==='Mirror'
    // The silver layer also covers small vanity discs and distant mirrors.
