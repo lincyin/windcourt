@@ -66,7 +66,18 @@ def main():
             graph = ctx.evaluated_depsgraph_get()
             rows = [describe(obj, graph) for obj in scene.objects if obj.type == "LIGHT"]
             assert len({row["name"] for row in rows}) == len(rows)
-            rigs[view] = sorted(rows, key=lambda r: (r["collection"], r["name"]))
+            # The website persists circuit numbers, including the two floor lamps.
+            # Pin the marked sources to their historic slots even when renamed.
+            by_name = {r["name"]: r for r in rows}
+            lamps = {int(o["WC Circuit"]): by_name[o.name] for o in scene.objects
+                     if o.type == "LIGHT" and "WC Circuit" in o}
+            assert set(lamps) == {59, 60}
+            stable = sorted((r for r in rows if r not in lamps.values()),
+                            key=lambda r: (r["collection"], r["name"]))
+            for channel in sorted(lamps):
+                assert lamps[channel]["collection"] == "96.2"
+                stable.insert(channel if view == "N01" else channel - 55, lamps[channel])
+            rigs[view] = stable
             print(view, len(rows), Counter((r["collection"], r["type"]) for r in rows),
                   "enabled", sum(r["enabled"] for r in rows))
     finally:

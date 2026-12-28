@@ -25,6 +25,7 @@ import circuits
 circuits.deck_samples(doc,buf,get,log)
 positions=[];normals=[];albedo=[];rings=[];opaque=[];legacy=[];jobs=[];mobile=[];total=0
 moving=set()
+fixed_diffusers=[]
 for i in doc['scenes'][0]['nodes']:
  g=doc['nodes'][i];name=g['name']
  for n in g['children']:
@@ -46,6 +47,9 @@ for i in doc['scenes'][0]['nodes']:
   movable='translation' in g or name.startswith('Roman')
   mobile.append(np.full(len(p),movable,bool))
   jobs.append((a,mid,name,slice(total,total+len(p))))
+  if 'circuit' in m.get('extras',{}):
+   assert mid in ('Light','Opal')
+   fixed_diffusers.append((m['extras']['circuit'],jobs[-1][-1]))
   total+=len(p)
 p=np.concatenate(positions);n=np.concatenate(normals);c=np.concatenate(albedo);lamp=np.concatenate(legacy);free=np.concatenate(mobile)
 tris=np.concatenate(opaque)
@@ -274,6 +278,13 @@ for material,box in [('Corian',(-4.0,-2.34,.68,.842,-.336,.146)),
  log('continuous deck',material,len(ids),peak)
 log('spatial filter')
 switch,share=circuits.encode(components,p,jobs,index,sources,aliases,log)
+# A paper lantern's bottom edge may be closer to the bedside lamp than
+# to the point source inside the lantern. Keep the whole shade on one switch.
+assert {k for k,_ in fixed_diffusers}=={59,60}
+for k,sl in fixed_diffusers:
+ switch[sl]=[k,0,0,0]
+ share[sl]=[255,0,0,0]
+ log('fixed diffuser',k,sl.stop-sl.start)
 del components
 for attr,mid,g,sl in jobs:
  if mid=='Floor' or g in ['Shell','Roof'] and mid=='Matte' and sl.stop-sl.start>3900:
