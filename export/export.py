@@ -258,9 +258,11 @@ for key,code in diffusers.items():
 
 texnames.update(Folio='folio',BlackBoard='blackwood')
 texnames['Papers']='papers'
-texnames['Gallery']='pond'
-for i in range(3):kind['gallery34-'+str(i)]='Gallery'
-finishes['Gallery']=(.77,0,1.)
+gallery={'GalleryFlowers':'01-Anemones','GallerySails':'02-Sails','GalleryOrchard':'03-Orchard'}
+for i,key in enumerate(gallery):
+    kind['gallery34-'+str(i)]=key
+    texnames[key]=key
+    finishes[key]=(.77,0,1.)
 texnames['Packaging']='packaging'
 kind['store34-labels']='Packaging'
 finishes['Packaging']=(.41,.0,1.)
@@ -348,7 +350,7 @@ def surface(m):
     if f=='Oak':co=(np.asarray(co)*1.23).clip(0,1)
     if f=='Table':co=[.79,.58,.37]
     if f in ('Textile','Wool','Velvet','Loop','Fur'):co=(np.asarray(co)*1.23).clip(0,1)
-    if f in ('Display','Canvas','Papers','Gallery','Packaging','Retail','Folio','BlackBoard'):co=[1,1,1]
+    if f in gallery or f in ('Display','Canvas','Papers','Packaging','Retail','Folio','BlackBoard'):co=[1,1,1]
     palette[m]=(mid,f,np.array(co))
     return palette[m]
 
@@ -481,7 +483,7 @@ for obj,c in scene_objs:
             if f in uvset:
                 x,y,z=p.T;dx,dy,dz=hi-lo
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
-                layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Gallery':'Gallery','Packaging':'Packaging','Retail':'Packaging','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
+                layer='Gallery' if f in gallery else {'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Packaging':'Packaging','Retail':'Packaging','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
                 if f=='Oiva':layer='Oiva'
                 if mid in ('maruni-oak','ux-papers','store34-labels','store35-labels'):assert layer in me.uv_layers
                 if f in skin_grain:
@@ -651,9 +653,9 @@ def skin_maps(key):
     return encode((normal+1.)*127.5,96),encode(tint*255.,94)
 
 def pattern(style):
-    if style=='pond':
-        packed=bpy.data.images['Summer pond 34'].packed_file.data
-        return encode(np.asarray(Image.open(io.BytesIO(packed)).convert('RGB')),96)
+    if style in gallery:
+        packed=bpy.data.images[gallery[style]].packed_file.data
+        return encode(np.asarray(Image.open(io.BytesIO(packed)).convert('RGB')),94)
     if style=='retail':
         return bytes(bpy.data.images['Box fronts 35'].packed_file.data)
     if style=='packaging':
