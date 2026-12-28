@@ -160,6 +160,7 @@ for o in sc.objects:
         if any(t in o.name for t in ('MUJI','POÄNG','LYCKSELE','Jones · ')):cap=n
         if c in ('8.1','10.1') and n>10000:cap=max(cap,18300)
         if basin or blade or rounded or fitting or soft or c=='11.4':cap=n
+        if o.get('Dishes25'):cap=n
         if n>cap*1.22:
             dec=o.modifiers.new('reduce','DECIMATE')
             dec.ratio=cap/n
@@ -253,6 +254,9 @@ quartz_seen=set()
 finishes['Leaf']=(.51,0,1)
 finishes['Acoustic']=(.8,.0,1.)
 texnames['Acoustic']='knit'
+kind['marimekko-ink']='Oiva'
+finishes['Oiva']=(.205,.01,1.)
+texnames['Oiva']='oiva'
 uvset=set(texnames)|{'Leaf'}
 palette={}
 def surface(m):
@@ -393,9 +397,20 @@ for obj,c in scene_objs:
                 x,y,z=p.T;dx,dy,dz=hi-lo
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
                 layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
+                if f=='Oiva':layer='Oiva'
                 if mid in ('maruni-oak','ux-papers'):assert layer in me.uv_layers
                 if f=='Leaf':
                     u,v=get(me.uv_layers['Leaf'].data,'uv',2)[idx].T
+                    # The two patterned cultivars keep their stripes and margins
+                    # in the vertex colors without needing another draw call.
+                    if mid.startswith('fern-25-'):
+                        arr[:,6:9]*=1.11
+                        across=np.abs(u*2.-1.)
+                        if mid=='fern-25-melon':
+                            band=np.cos((across*(.45+.55*np.sin(v*np.pi))+.09*np.cos(v*np.pi))*12.7)
+                            arr[:,6:9]+=np.clip((band-.07)*1.28,0,1)[:,None]*np.array((.14,.15,.127))
+                        if mid=='fern-25-var':
+                            arr[:,6:9]+=np.maximum((across-.63)*2,0.)[:,None]*np.array((.36,.4,.19))
                 elif f=='Acoustic':
                     assert 'Upholstery' in me.uv_layers
                     u,v=get(me.uv_layers['Upholstery'].data,'uv',2)[idx].T
@@ -513,6 +528,7 @@ def normalmap(key,h,amp):
     relief[key]=encode((raw+1)*127.5,90)
 
 def pattern(style):
+    if style=='oiva':return encode(np.asarray(Image.open(io.BytesIO(bpy.data.images['Oiva25.png'].packed_file.data)).convert('RGB')),96)
     if style=='knit':
         # Use the same eight diamonds per tile as the acoustic fabric in Cycles.
         image=bpy.data.images['HomePod · Acoustic mesh / 8']
