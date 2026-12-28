@@ -1,3 +1,4 @@
+import {localize} from './language.js'
 import {lightingPanel} from './switches.js'
 import {makeMirrors} from './mirrors.js'
 import {ambient} from './light.js'
@@ -9,6 +10,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import {createDoorPrompt} from './doors.js'
 import {createNav} from './nav.js'
 const $=s=>document.querySelector(s), canvas=$('canvas'), state=$('#state'), help=$('#help'), chooser=$('#choose'), list=$('#rooms')
+const {t,name:translated,onChange}=localize(window)
 const V=T.Vector3, clamp=T.MathUtils.clamp, PI=Math.PI
 const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches, touch=matchMedia('(pointer:coarse)').matches
 const b64=s=>{
@@ -26,8 +28,8 @@ function setNight(value){
 async function open(){
  let k
  if(SITE){
-   if(!/^#[\w-]{43}$/.test(location.hash))throw '请使用包含密钥的完整链接打开。'
-   if(!crypto.subtle)throw '请在支持安全连接的浏览器中打开。'
+   if(!/^#[\w-]{43}$/.test(location.hash))throw 'noKey'
+   if(!crypto.subtle)throw 'secure'
    k=await crypto.subtle.importKey('raw',b64(location.hash.slice(1)),{name:'AES-GCM'},false,['decrypt'])
    window.onhashchange=()=>location.reload()
  }
@@ -36,20 +38,28 @@ async function open(){
  if(local){buf=b64(local.textContent).buffer;local.remove()}
  else{
    const r=await fetch(PACKET,{credentials:'omit',referrerPolicy:'no-referrer'})
-   if(!r.ok)throw '加载失败，请刷新重试。'
+   if(!r.ok)throw 'download'
    buf=await r.arrayBuffer()
  }
  if(k){
    try{buf=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(buf,0,12)},k,new Uint8Array(buf,12))}
-   catch(e){throw '无法解锁，请检查链接是否完整。'}
+   catch(e){throw 'unlock'}
  }
  const n=new DataView(buf).getUint32(0,true),cfg=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n)))
- if(!canvas.getContext('webgl2',{alpha:true,antialias:true}))throw '浏览器未启用 WebGL 2，请开启硬件加速后重试。'
+ if(!canvas.getContext('webgl2',{alpha:true,antialias:true}))throw 'webgl'
  const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf.slice(4+n),'')
  viewer(scene,cfg)
 }
-open().catch(e=>{if(DEBUG)console.error(e);state.hidden=false;state.textContent=typeof e==='string'?e:'无法加载模型，请用新版浏览器刷新重试。';state.removeAttribute('aria-label')})
-function viewer(model,{rooms,nav,lighting,zones}){
+open().catch(e=>{
+ if(DEBUG)console.error(e)
+ state.hidden=false
+ delete state.dataset.label
+ state.removeAttribute('aria-label')
+ state.dataset.text=['noKey','secure','download','unlock','webgl'].includes(e)?e:'failed'
+ state.textContent=t(state.dataset.text)
+})
+function viewer(model,{rooms,nav,lighting,zones,en}){
+ const roomName=i=>translated(en.rooms,rooms[i][0])
  const grid=createNav(nav), scene=new T.Scene(),gl=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
  const draw=ambient(gl,touch);const light=new T.HemisphereLight(0xfffaff,0xffe3c5,1.15),sun=new T.DirectionalLight(0xfff1da,1.95)
  sun.position.set(3.5,13,-2.5)
@@ -70,7 +80,7 @@ function viewer(model,{rooms,nav,lighting,zones}){
  const gates=model.children.filter(g=>g.userData.openAngle||g.userData.slide).map(g=>({g,from:g.position.clone(),u:0,to:0,box:new T.Box3()}))
  const shades=model.children.filter(g=>g.name.startsWith('Roman')).map(g=>{
    const d={g,u:0,to:0,reach:3.15,box:new T.Box3(),folds:[]}
-   d.prompt=()=> (d.to?'放下':'升起')+(g.name==='RomanEast'?'正面':'侧面')+'罗马帘'
+   d.prompt=()=>t((d.to?'lower':'raise')+(g.name==='RomanEast'?'Front':'Side'))
    g.traverse(o=>{
      if(!o.isMesh)return
      const geo=o.geometry,lift=geo.getAttribute('_lift'),pos=geo.attributes.position
@@ -130,7 +140,8 @@ function viewer(model,{rooms,nav,lighting,zones}){
  })
  // Read the local irradiance baked from the actual fixtures, independent of
  // the key light. Switching modes doesn't recompile shaders, move doors or reset the eye.
- const lamps=lightingPanel({rooms,lighting,zones,
+ const lamps=lightingPanel({rooms,lighting,zones,t,onChange,roomName,
+   lightName:raw=>translated(en.lights,raw),
    location:()=>({walk,room,x:eye.position.x,z:eye.position.z}),
    openPanel:()=>{menu(false);release();hideHelp();doorPrompt.clear();lastTap=null},
    redraw:()=>refreshLight()
@@ -566,7 +577,7 @@ function viewer(model,{rooms,nav,lighting,zones}){
    const denied=()=>{
      if(!pending||epoch!==lockEpoch)return
      pending=false
-     if(walk)tip('拖动环顾，点击地面或用 WASD 行走')
+     if(walk)tip('drag')
    }
    try{
      const r=canvas.requestPointerLock()
@@ -576,7 +587,7 @@ function viewer(model,{rooms,nav,lighting,zones}){
  document.addEventListener('pointerlockerror',()=>{
    if(!pending)return
    pending=false
-   if(walk)tip('拖动环顾，点击地面或用 WASD 行走')
+   if(walk)tip('drag')
  })
  document.addEventListener('pointerlockchange',()=>{
    const active=locked()
@@ -586,10 +597,10 @@ function viewer(model,{rooms,nav,lighting,zones}){
    document.body.classList.toggle('looking',active)
    if(active){
      resumeLook=false;canvas.focus({preventScroll:true})
-     tip('WASD 行走 · L 调灯 · Esc 释放鼠标')
+     tip('locked')
    }else if(had&&walk){
      stopMoving();resumeLook=true
-     if(!lamps.opened)tip('点击画面继续漫游 · Esc 回到全屋')
+     if(!lamps.opened)tip('paused')
    }
  })
  document.addEventListener('mousemove',e=>{
@@ -609,7 +620,7 @@ function viewer(model,{rooms,nav,lighting,zones}){
    const f=new V(0,0,-1).applyEuler(new T.Euler(e.beta*rad,e.gamma*rad,e.alpha*rad,'ZXY'))
    const angle=screen.orientation?.angle??window.orientation??0
    const h=Math.atan2(f.x,f.y),v=Math.asin(clamp(f.z,-1,1))
-   if(!ready){ready=true;tip('转动手机或拖动环顾 · 轻点地面移动')}
+   if(!ready){ready=true;tip('motion')}
    if(!anchor||angle!==anchor.angle){anchor={h,v,angle};return}
    const dh=Math.atan2(Math.sin(h-anchor.h),Math.cos(h-anchor.h)),dv=v-anchor.v
    if(Math.abs(dh)>.8||Math.abs(dv)>.8){anchor={h,v,angle};return}
@@ -651,13 +662,12 @@ function viewer(model,{rooms,nav,lighting,zones}){
    }
  })
  function roomLabel(){
-   $('#label').textContent=walk?rooms[room][0]:'漫游'
-   $('#enter').title=walk?'回到房间初始视角':'进入室内'
-   $('#enter').setAttribute('aria-label',walk?'回到'+rooms[room][0]+'初始视角':'进入室内')
+   $('#label').textContent=walk?roomName(room):t('walk')
+   $('#enter').title=t(walk?'resetRoom':'enter')
+   $('#enter').setAttribute('aria-label',walk?t('resetHere',roomName(room)):t('enter'))
  }
  function mode(active,isFlat=false){
    lamps.close()
-   document.title='全屋 3D'
    walk=active;flat=isFlat;stopMoving();pristine=true;resumeLook=false
    if(!walk){release();unwatch()}
    controls.enabled=!walk;controls.enableRotate=!flat
@@ -681,7 +691,7 @@ function viewer(model,{rooms,nav,lighting,zones}){
    room=i;const [name,x,z,a]=rooms[i]
    eye.position.set(x,heightAt(x,z),z);yaw=a;pitch=rooms[i][4]??-.103;view()
    mode(true)
-   if(touch){if(guide)tip('拖动环顾 · 轻点地面移动');orient()}
+   if(touch){if(guide)tip('swipe');orient()}
    else grab()
  }
  function menu(show){
@@ -690,9 +700,9 @@ function viewer(model,{rooms,nav,lighting,zones}){
    Array.from(list.children).forEach((b,i)=>b.setAttribute('aria-current',String(walk&&room===i)))
  }
  function hideHelp(){clearTimeout(helpTimer);help.classList.remove('show')}
- function tip(t){hideHelp();help.textContent=t;help.classList.add('show');helpTimer=setTimeout(hideHelp,3900)}
+ function tip(key){hideHelp();help.dataset.text=key;help.textContent=t(key);help.classList.add('show');helpTimer=setTimeout(hideHelp,3900)}
  rooms.forEach(([name],i)=>{
-    const b=document.createElement('button');b.textContent=name;b.onclick=()=>{enter(i,!walk);canvas.focus({preventScroll:true})};list.append(b)
+    const b=document.createElement('button');b.textContent=roomName(i);b.onclick=()=>{enter(i,!walk);canvas.focus({preventScroll:true})};list.append(b)
  })
  chooser.onclick=e=>{menu(list.hidden);if(!list.hidden&&e.detail===0)list.children[room].focus()}
  $('#all').onclick=()=>mode(false)
@@ -711,7 +721,14 @@ function viewer(model,{rooms,nav,lighting,zones}){
    d.manual=true;d.automatic=false;d.to=+!d.to
    lastTap=null;destination=null;hideHelp();redraw()
  }
- const doorPrompt=createDoorPrompt({canvas,eye,gates:actions,meshToGate,pick,activate})
+ const doorPrompt=createDoorPrompt({canvas,eye,gates:actions,meshToGate,pick,activate,
+   label:d=>d.prompt?.()||t(d.to?'close':'open',d.g.userData.label?translated(en.doors,d.g.userData.label):t('door'))
+ })
+ onChange(()=>{
+   roomLabel()
+   Array.from(list.children).forEach((el,i)=>{el.textContent=roomName(i)})
+   doorPrompt.relabel()
+ })
  function tap(e){
    const t=performance.now(),hit=pick(e)
    const d=meshToGate.get(hit?.object)
@@ -821,7 +838,7 @@ function viewer(model,{rooms,nav,lighting,zones}){
  function applyNight(){
    setNight(enabled)
    button.setAttribute('aria-pressed',String(enabled))
-   button.title=enabled?'切换到白天 · N':'切换到夜晚 · N'
+   nightLabel()
    document.body.classList.toggle('night',enabled)
    $('meta[name="theme-color"]').content=enabled?'#191b20':'#f2f1ed'
  }
@@ -830,6 +847,8 @@ function viewer(model,{rooms,nav,lighting,zones}){
    applyNight()
    try{localStorage.setItem(preference,enabled?'1':'0')}catch{}
  }
+ function nightLabel(){button.title=t(enabled?'toDay':'toNight')}
+ onChange(nightLabel)
  applyNight()
  button.addEventListener('click',()=>{
    if(!list.hidden)chooser.click()

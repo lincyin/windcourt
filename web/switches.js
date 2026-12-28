@@ -1,5 +1,5 @@
 // Only the binary scene contains the zone boundaries, lamp names and wiring.
-export function lightingPanel({rooms,lighting,zones,location,openPanel,redraw}){
+export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightName,location,openPanel,redraw}){
  const get=id=>document.getElementById(id)
  const panel=get('panel'),button=get('lights'),label=get('zone'),pick=get('pick-zone'),on=get('group-on'),off=get('group-toggle'),body=get('switch-list')
  const values=new Float32Array(128), key='lighting.circuits.1.'
@@ -23,8 +23,8 @@ export function lightingPanel({rooms,lighting,zones,location,openPanel,redraw}){
    }
    on.setAttribute('aria-disabled',String(count===lamps.length))
    off.setAttribute('aria-disabled',String(count===0))
-   on.setAttribute('aria-label','开启'+rooms[space][0]+'所有灯')
-   off.setAttribute('aria-label','关闭'+rooms[space][0]+'所有灯')
+   on.setAttribute('aria-label',t('turnOn',roomName(space)))
+   off.setAttribute('aria-label',t('turnOff',roomName(space)))
    get('lit-count').textContent=count+' / '+lamps.length
  }
  function change(id,state){
@@ -42,11 +42,11 @@ export function lightingPanel({rooms,lighting,zones,location,openPanel,redraw}){
  }
  function show(index){
    space=index
-   label.textContent=rooms[index][0]
+   label.textContent=roomName(index)
    body.replaceChildren(...lighting.rooms[index].map(([id,name])=>{
      const b=document.createElement('button')
      b.type='button';b.setAttribute('role','switch')
-     b.textContent=name
+     b.textContent=lightName(name)
      b.append(document.createElement('i'))
      b.onclick=()=>change(id)
      return b
@@ -73,7 +73,17 @@ export function lightingPanel({rooms,lighting,zones,location,openPanel,redraw}){
    show(here)
    if(keyboard)(walk?body.firstChild:pick).focus({preventScroll:true})
  }
- for(const [i,[name]] of rooms.entries())pick.add(new Option(name,i))
+ rooms.forEach((_,i)=>pick.add(new Option(roomName(i),i)))
+ onChange(()=>{
+   rooms.forEach((_,i)=>{pick.options[i].text=roomName(i)})
+   if(!body.childElementCount)return
+   label.textContent=roomName(space)
+   // Keep focus, scroll position and switch states while relabeling.
+   lighting.rooms[space].forEach(([,name],i)=>{
+     body.children[i].firstChild.nodeValue=lightName(name)
+   })
+   paint()
+ })
  pick.onchange=()=>show(+pick.value)
  button.onclick=e=>toggle(!e.detail)
  on.onclick=()=>change(null,1)

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -91,25 +91,50 @@ body.night #switch-list [aria-checked=true] i{background:#f7ce8e}
 body.night #switch-list [aria-checked=true] i:before{background:#392d1d}
 @media(max-width:305px){nav{gap:0;padding:1px}#night{margin:0}#night:before{display:none}}
 @media(prefers-reduced-motion:reduce){#switch-list i:before{transition:none}}
+/* Reserve space for longer names without shrinking the touch targets. */
+#switch-list i,button svg,#lit-count{flex:none}
+#doorAction{max-width:calc(100vw - 16px);height:auto;padding-block:8px;white-space:normal;text-wrap:balance}
+:lang(en) #rooms{width:min(420px,94vw);grid-template-columns:repeat(3,minmax(0,1fr))}
+:lang(en) #rooms button{line-height:1.22;text-wrap:balance;padding-inline:4px;min-height:44px;height:auto}
+:lang(en) #panel{width:min(338px,95vw)}
+:lang(en) #panel header label{display:flex;align-items:center;min-height:44px;line-height:1.16}
+:lang(en) #panel header button{flex:none;white-space:nowrap}
+:lang(en) #zone{text-wrap:balance}
+:lang(en) #help{letter-spacing:normal}
+:lang(en) #label{line-height:1.14;text-wrap:balance}
+@media(max-width:420px){
+ :lang(en) #enter{padding-inline:6px}
+ :lang(en) #label{max-width:calc(100vw - 292px)}
+ :lang(en) #panel header{padding-left:1px;gap:4px}
+ :lang(en) #panel header label{font-size:14px}
+}
+@media(max-width:369px){
+ :lang(en) #label{display:none}
+ :lang(en) #enter{padding:0}
+}
+@media(max-width:319px){
+ :lang(en) #rooms{grid-template-columns:repeat(2,minmax(0,1fr))}
+ :lang(en) #panel header{margin-inline:0}
+}
 </style></head>
 <body>
-<canvas aria-label="三维模型。拖动旋转，滚轮缩放，双击进入房间。点击门扇开关门，漫游时也可点击提示或按 F 键。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 L 打开灯光控制，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。" tabindex="0"></canvas>
-<div id="state" role="status" aria-label="加载中"></div>
+<canvas data-label="canvas" tabindex="0"></canvas>
+<div id="state" role="status" data-label="loading"></div>
 <button id="doorAction" type="button" aria-keyshortcuts="F" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h14v17M6 4l8-2v20l-8-1M11 12v1"/></svg><span aria-live="polite"></span><kbd aria-hidden="true">F</kbd></button>
 <aside hidden>
 <div id="help" role="status"></div>
-<div id="rooms" role="group" aria-label="选择房间" hidden></div>
-<section id="panel" role="region" aria-label="灯光控制" hidden>
-<header><label><span id="zone"></span><select id="pick-zone" aria-label="选择灯光区域" hidden></select><svg aria-hidden="true" width="12" height="8" viewBox="0 0 12 8"><path d="M1 1.5 6 6.5 11 1.5" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></label><span id="lit-count"></span><button type="button" id="group-on">全开</button><button type="button" id="group-toggle">全关</button></header>
+<div id="rooms" role="group" data-label="rooms" hidden></div>
+<section id="panel" role="region" data-label="lights" hidden>
+<header><label><span id="zone"></span><select id="pick-zone" data-label="selectZone" hidden></select><svg aria-hidden="true" width="12" height="8" viewBox="0 0 12 8"><path d="M1 1.5 6 6.5 11 1.5" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></label><span id="lit-count"></span><button type="button" id="group-on" data-text="allOn"></button><button type="button" id="group-toggle" data-text="allOff"></button></header>
 <div id="switch-list" role="group" aria-labelledby="zone"></div>
 </section>
-<nav aria-label="视角与灯光">
-<button id="all" aria-label="全屋，重置视角" title="全屋 · 重置视角"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg></button>
-<button id="plan" aria-label="平面俯视" title="平面俯视"><svg viewBox="0 0 24 24"><path d="M3 14V3h18v18h-7m-5 0H3v-3m0-8h7v4m0-4h4m4 0h3"/></svg></button>
-<button id="enter" title="进入室内" aria-label="进入室内"><svg viewBox="0 0 24 24"><circle cx="13.5" cy="4" r="2"/><path d="m5 13 2-4 4-1.4c2-.6 2.5.8 3.5 2.4l1 1.5 4 1.1M11.5 8l-1.3 6 4.2 2.9L16 22m-6-8-1 4-4 3"/></svg><span id="label">漫游</span></button>
-<button id="choose" aria-label="选择房间" aria-controls="rooms" aria-expanded="false" title="选择房间"><svg viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></svg></button>
-<button id="night" type="button" aria-label="夜晚模式" aria-pressed="false" aria-keyshortcuts="N" title="切换到夜晚 · N"><svg aria-hidden="true" viewBox="0 0 24 24"><g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g><path class="moon" d="M20.9 14.7A9.2 9.2 0 0 1 9.3 3.1a9.1 9.1 0 1 0 11.6 11.6Z"/></svg></button>
-<button id="lights" aria-label="灯光控制" title="灯光控制 · L" aria-expanded="false" aria-controls="panel" aria-keyshortcuts="L"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 16c0-3-3.4-3.9-3.4-8a6.4 6.4 0 0 1 12.8 0C18.4 12.1 15 13 15 16H9Zm.4 3h5.2M11 22h2"/></svg></button>
+<nav data-label="views">
+<button id="all" data-label="reset" data-tip="overview"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg></button>
+<button id="plan" data-label="plan" data-tip="plan"><svg viewBox="0 0 24 24"><path d="M3 14V3h18v18h-7m-5 0H3v-3m0-8h7v4m0-4h4m4 0h3"/></svg></button>
+<button id="enter" data-tip="enter" data-label="enter"><svg viewBox="0 0 24 24"><circle cx="13.5" cy="4" r="2"/><path d="m5 13 2-4 4-1.4c2-.6 2.5.8 3.5 2.4l1 1.5 4 1.1M11.5 8l-1.3 6 4.2 2.9L16 22m-6-8-1 4-4 3"/></svg><span id="label" data-text="walk"></span></button>
+<button id="choose" data-label="rooms" aria-controls="rooms" aria-expanded="false" data-tip="rooms"><svg viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></svg></button>
+<button id="night" type="button" data-label="night" aria-pressed="false" aria-keyshortcuts="N"><svg aria-hidden="true" viewBox="0 0 24 24"><g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g><path class="moon" d="M20.9 14.7A9.2 9.2 0 0 1 9.3 3.1a9.1 9.1 0 1 0 11.6 11.6Z"/></svg></button>
+<button id="lights" data-label="lights" data-tip="lights" aria-expanded="false" aria-controls="panel" aria-keyshortcuts="L"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 16c0-3-3.4-3.9-3.4-8a6.4 6.4 0 0 1 12.8 0C18.4 12.1 15 13 15 16H9Zm.4 3h5.2M11 22h2"/></svg></button>
 </nav>
 </aside>
 <script>/* viewer */</script>

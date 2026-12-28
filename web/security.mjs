@@ -8,7 +8,10 @@ dec.setAuthTag(blob.subarray(-16))
 const orig=Buffer.concat([dec.update(blob.subarray(12,-16)),dec.final()])
 assert(orig.equals(fs.readFileSync('dist/dev/scene.bin')))
 assert(orig.subarray(4+orig.readUInt32LE()).equals(fs.readFileSync('house.glb')))
-const hidden=[key,key.toString('hex'),key.toString('base64url'),key.toString('base64'),'/Users/',userInfo().username,'海文','Windcourt','windcourt','主卧台盆','衣帽间','玄关','客卫','餐厅','lighting.json','zones.json','rooms.json','nav.json',...JSON.parse(fs.readFileSync('lighting.json')).rooms.flat().map(([,name])=>name),fs.readFileSync('nav.json').subarray(30,144)]
+const en=JSON.parse(fs.readFileSync('en.json'))
+assert.deepEqual(JSON.parse(orig.subarray(4,4+orig.readUInt32LE())).en,en)
+const labels=[...Object.values(en.doors),...Object.values(en.lights),...Object.values(en.rooms).filter(s=>s.includes(' '))]
+const hidden=[...labels,key,key.toString('hex'),key.toString('base64url'),key.toString('base64'),'/Users/',userInfo().username,'海文','Windcourt','windcourt','主卧台盆','衣帽间','玄关','客卫','餐厅','lighting.json','zones.json','rooms.json','nav.json',...JSON.parse(fs.readFileSync('lighting.json')).rooms.flat().map(([,name])=>name),fs.readFileSync('nav.json').subarray(30,144)]
 for(const name of [file,'index.html','NOTICE.txt']){
  const b=fs.readFileSync('dist/public/'+name)
  hidden.forEach((s,i)=>assert(!b.includes(s),name+' failed check '+i))

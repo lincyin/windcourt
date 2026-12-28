@@ -1,8 +1,9 @@
 {
   "name": "windcourt",
-  "version": "25.0.0",
+  "version": "25.1.0",
   "description": "Private model and viewer",
   "scripts": {
+    "test": "node test-language.mjs && node test-lighting.mjs && node check-acoustic.mjs",
     "build": "node build.mjs",
     "offline": "node build.mjs --offline",
     "sealed": "node build.mjs --publish"

@@ -1,11 +1,8 @@
 import {Vector3, Matrix4, Ray, MathUtils} from 'three'
 
-const title=d=>d.g.userData.label||'门'
-const label=d=>d.prompt?.()||((d.to?'关闭':'开启')+title(d))
-
 // Project the moving panel itself, not a fixed doorway. A scene hit test
 // prevents a neighbouring room's prompt from leaking through a wall.
-export function createDoorPrompt({canvas,eye,gates,meshToGate,pick,activate}){
+export function createDoorPrompt({canvas,eye,gates,meshToGate,pick,activate,label}){
  const button=document.querySelector('#doorAction'),text=button.querySelector('span')
  const inv=new Matrix4(),forward=new Vector3(),probe=new Vector3(),local=new Vector3()
  const sight=new Ray(),ray=new Ray(),center=new Vector3(),ext=new Vector3()
@@ -18,10 +15,16 @@ export function createDoorPrompt({canvas,eye,gates,meshToGate,pick,activate}){
  function clear(){
    clearTimeout(timer);timer=undefined;checked=-Infinity;hide()
  }
+ // Measure on label changes only. Keep longer prompts inside the viewport.
+ function relabel(){
+   if(!focus)return
+   text.textContent=label(focus)
+   button.style.setProperty('--edge',(Math.ceil(button.offsetWidth/2)+8)+'px')
+ }
  function trigger(){
    if(!focus||button.hidden)return false
    activate(focus)
-   text.textContent=label(focus)
+   relabel()
    checked=-Infinity
    return true
  }
@@ -73,10 +76,13 @@ export function createDoorPrompt({canvas,eye,gates,meshToGate,pick,activate}){
      const hit=pick({clientX,clientY})
      if(meshToGate.get(hit?.object)!==d)continue
      const next=label(d)
-     if(focus!==d||text.textContent!==next)text.textContent=next
-     focus=d
+     if(focus!==d||text.textContent!==next){
+       focus=d
+       button.hidden=false
+       relabel()
+     }
      // Offset the button from the reticle. Keep the user's aim visible.
-     button.style.left='clamp(94px,'+Math.round(clientX)+'px,calc(100% - 94px))'
+     button.style.left='clamp(var(--edge),'+Math.round(clientX)+'px,calc(100% - var(--edge)))'
      button.style.top='clamp(48px,'+Math.round(clientY+Math.min(58,h*.105))+'px,calc(100% - var(--base) - 92px))'
      button.hidden=false
      return
@@ -90,5 +96,5 @@ export function createDoorPrompt({canvas,eye,gates,meshToGate,pick,activate}){
    if(remain<=0){clearTimeout(timer);check()}
    else timer??=setTimeout(check,remain)
  }
- return {update,clear,trigger}
+ return {update,clear,trigger,relabel}
 }

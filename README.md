@@ -2,6 +2,8 @@
 
 Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points.
 
+The tour follows the first Chinese or English entry in your browser’s language preferences. It uses Simplified Chinese for all Chinese locales and defaults to English if neither language is listed. Changing the language keeps your view, open panels and light settings intact. Both languages’ room, door and light names are encrypted with the model in the online version.
+
 Revision 25 adds nine wall-mounted plants to each face of the dining pier and five potted plants across the apartment. The tableware is modeled after Marimekko designs, including the [Oiva / Unikko](https://www.marimekko.com/eu_en/073642-190) collection. The patterns and shapes are interpretations made for the walkthrough.
 
 The viewer retains more detail on leaves, curved fixtures, and upholstery. When the camera stops, the renderer blends three to seven samples to soften thin edges and then stops drawing. A nearby vanity mirror updates as the viewer moves. Turns in place reuse the existing reflection. The small makeup mirror uses a polished silver finish.
@@ -49,8 +51,7 @@ node compress.mjs
 node ../nav/generate15.mjs house.glb
 node ../nav/test15.mjs
 cp ../nav/nav.json .
-node test-lighting.mjs
-node check-acoustic.mjs
+npm test
 npm run build
 npm run offline
 ```
