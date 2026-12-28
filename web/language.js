@@ -6,6 +6,8 @@ const messages={
   canvas:['三维模型。拖动旋转，滚轮缩放，双击进入房间。点击门扇开关门，漫游时也可点击提示或按 F 键。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 L 打开灯光控制，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。',
     '3D model. Drag to rotate, scroll or pinch to zoom, and double-click a room to enter. Click a door to open or close it. While walking, use the prompt or press F. Move with WASD or the arrow keys. Move the mouse to look around. Press L for lights. Press Esc to release the pointer and again for the overview. On a phone, drag or turn your device to look around.'],
   rooms:['选择房间','Choose a room'],
+  menswear:['衣帽间 · 男装','Closet · Men'],
+  womenswear:['衣帽间 · 女装','Closet · Women'],
   views:['视角与灯光','Views and lighting'],
   reset:['全屋，重置视角','Reset overview'],
   overview:['全屋 · 重置视角','Reset overview'],

@@ -51,18 +51,37 @@ export function ambient(gl,small,shadowPhase){
     uniform float lens,pers,rotation,radial;
     uniform int taps;
     uniform highp sampler2D zbuf;
-    vec3 viewPoint(vec2 f){
-     vec4 p=inv*vec4(f*2.-1.,texture2D(zbuf,f).r*2.-1.,1.);
-     return p.xyz/p.w;
+    // Fetch exact texel centres, even when contact lighting is sampled
+    // on a coarser grid. Both perspective and plan projections are sparse.
+    vec3 unproject(vec2 pixel,float depth){
+      vec3 p=vec3((pixel+.5)*2./size-1.,depth*2.-1.);
+      vec4 v=inv[3]+p.z*inv[2];
+      v.xy+=p.xy*vec2(inv[0].x,inv[1].y);
+      return v.xyz/v.w;
+    }
+    vec3 pointAt(ivec2 pixel){
+      return unproject(vec2(pixel),texelFetch(zbuf,pixel,0).r);
     }
     void main(){
       float occ=0.;
-      vec3 p=viewPoint(uvv);
-      if(texture2D(zbuf,uvv).r<.999999){
-        vec2 texel=1./size;
-        vec3 L=p-viewPoint(uvv-vec2(texel.x,0.)), R=viewPoint(uvv+vec2(texel.x,0.))-p;
-        vec3 B=p-viewPoint(uvv-vec2(0.,texel.y)), T=viewPoint(uvv+vec2(0.,texel.y))-p;
-        vec3 n=cross(abs(L.z)<abs(R.z)?L:R,abs(B.z)<abs(T.z)?B:T);n*=inversesqrt(max(dot(n,n),1.e-23));
+      ivec2 pos=ivec2(uvv*size),upper=ivec2(size)-1;
+      float center=texelFetch(zbuf,pos,0).r;
+      vec3 p=unproject(vec2(pos),center);
+      if(center<.999999){
+        ivec2 dx=ivec2(1,0),dy=ivec2(0,1);
+        vec3 L=p-pointAt(max(pos-dx,ivec2(0))), R=pointAt(min(pos+dx,upper))-p;
+        vec3 B=p-pointAt(max(pos-dy,ivec2(0))), T=pointAt(min(pos+dy,upper))-p;
+        // At silhouettes choose the same surface; elsewhere average both
+        // derivatives so depth quantisation on a flat wall casts less noise.
+        vec3 nx=abs(L.z)<abs(R.z)?L:R, ny=abs(B.z)<abs(T.z)?B:T;
+        float depthEps=max(.00003,-p.z*.000045);
+        if(abs(L.z-R.z)<depthEps)nx=L+R;
+        if(abs(B.z-T.z)<depthEps)ny=B+T;
+        if(pos.x==0)nx=R;
+        if(pos.x==upper.x)nx=L;
+        if(pos.y==0)ny=T;
+        if(pos.y==upper.y)ny=B;
+        vec3 n=cross(nx,ny);n*=inversesqrt(max(dot(n,n),1.e-23));
         float met=lens/mix(1.,-p.z,pers);
         float radius=clamp(met*mix(.56,.47,pers),7.,size.y*.32);
         float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.283185+rotation;
@@ -71,11 +90,11 @@ export function ambient(gl,small,shadowPhase){
         int samples=taps;
         for(int i=0;i<samples;i++){
           float t=(float(i)+radial)/float(samples);
-          vec2 xy=(floor(gl_FragCoord.xy+v*(1.75+t*t*radius))+.5)*texel;
+          ivec2 xy=pos+ivec2(round(v*(1.75+t*t*radius)));
           v=mat2(-.73737,.67549,-.67549,-.73737)*v;
           // Clamping an off-screen tap invents an occluder at the border.
-          if(any(greaterThan(abs(xy-.5),vec2(.5))))continue;
-          vec3 delta=viewPoint(xy)-p;
+          if(any(lessThan(xy,ivec2(0)))||any(greaterThan(xy,upper)))continue;
+          vec3 delta=pointAt(xy)-p;
           float d2=dot(delta,delta);
           float c=max(0.,dot(delta,n)*inversesqrt(d2+.000002)-.058);
           k+=c*(1.-smoothstep(.002,.39,d2));
@@ -88,7 +107,7 @@ export function ambient(gl,small,shadowPhase){
   // A quarter-resolution bright pass and a separable diffusion kernel.
   // Neither pass needs another scene render, temporal history or depth.
   const halo=()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false})
-  const seed=halo(),blur=halo()
+  const stillGlow=[halo(),halo()],motionGlow=[halo(),halo()]
   const scatter=new T.ShaderMaterial({
     depthTest:false,depthWrite:false,
     uniforms:{source:{value:null},stepUV:{value:new T.Vector2()},extract:{value:0}},
@@ -150,23 +169,33 @@ export function ambient(gl,small,shadowPhase){
     transparent:true,blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
     blendSrcAlpha:T.OneFactor,blendDstAlpha:T.ZeroFactor,
     depthTest:false,depthWrite:false,
-    uniforms:{motionAA:{value:0},weight:{value:1},bloom:{value:seed.texture},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
+    uniforms:{motionAA:{value:0},weight:{value:1},bloom:{value:null},zbuf:material.uniforms.zbuf,inv:material.uniforms.inv,detail:{value:0},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
     vertexShader:material.vertexShader,
     fragmentShader:`
     varying vec2 uvv;
     uniform vec2 size;
     uniform sampler2D image,shadow,bloom;
-    uniform float weight,motionAA;
+    uniform highp sampler2D zbuf;
+    uniform mat4 inv;
+    uniform float weight,motionAA,detail;
     ${edgeResolve}
     void main(){
       vec3 rgb=texture2D(image,uvv).rgb;
-      vec2 a=texture2D(shadow,uvv).rg;
+      // Geometry always supplies the reference depth. This prevents
+      // reduced-resolution contact shadows leaking over thin silhouettes.
+      float raw=texture2D(zbuf,uvv).r*2.-1.;
+      vec2 zw=inv[2].zw*raw+inv[3].zw;
+      float depth=-zw.x/zw.y;
       vec2 acc=vec2(0.);
+      ivec2 dims=textureSize(shadow,0);
+      vec2 at=uvv*vec2(dims)-.5;
+      ivec2 centre=ivec2(round(at));
       for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-        vec2 delta=vec2(float(x),float(y));
-        vec2 oc=texture2D(shadow,uvv+delta/size).rg;
-        float dz=(a.g-oc.g)/max(.008,.006*a.g);
-        float w=1./(1.+dot(delta,delta)*.55+dz*dz);
+        ivec2 pt=clamp(centre+ivec2(x,y),ivec2(0),dims-1);
+        vec2 delta=vec2(pt)-at;
+        vec2 oc=texelFetch(shadow,pt,0).rg;
+        float dz=(depth-oc.g)/max(.008,.006*depth);
+        float w=max(0.,1.-.26*dot(delta,delta))/(1.+dz*dz);
         acc+=w*vec2(oc.r,1.);
       }
       // Isolated subpixel outliers along quantized edges: only repair a
@@ -183,9 +212,15 @@ export function ambient(gl,small,shadowPhase){
       float dev=length(rgb-mean)/(length(mean)+.028);
       float coherence=length(range)/(length(mean)+.028);
       rgb=mix(rgb,mean,smoothstep(.12,.65,dev)*(1.-smoothstep(.07,.49,coherence)));
-      if(motionAA>0.)rgb=resolveEdge(image,uvv,1./size,rgb,x,y,z,w,motionAA);
+      if(motionAA>0.){
+        rgb=resolveEdge(image,uvv,1./size,rgb,x,y,z,w,motionAA);
+        // Recover the small amount of contrast lost when resampling a
+        // moving view. Local bounds prevent ringing around bright edges.
+        float gain=detail/(1.+6.*length(range));
+        rgb=clamp(rgb+gain*(rgb-mean),min(lo,rgb),max(hi,rgb));
+      }
       float bright=dot(rgb,vec3(.23,.68,.09));
-      rgb*=exp(-acc.x/max(.001,acc.y)*vec3(.96,1.0,1.06)*(1.-smoothstep(.74,2.2,bright)));
+      rgb*=exp(-acc.x/max(.12,acc.y)*vec3(.96,1.0,1.06)*(1.-smoothstep(.74,2.2,bright)));
       rgb+=texture2D(bloom,uvv).rgb*.089;
       if(any(isnan(rgb))||any(isinf(rgb)))rgb=vec3(.18);
       gl_FragColor=vec4(clamp(rgb,vec3(0.),vec3(9.)),weight);
@@ -216,13 +251,16 @@ export function ambient(gl,small,shadowPhase){
      }
      composite.uniforms.motionAA.value=moving?(msaa?.57:.83):0
      if(typeof DEBUG!=='undefined'&&DEBUG)draw.stats={moving,msaa,width:size.x,height:size.y}
-     target.setSize(size.x,size.y);shadow.setSize(size.x,size.y)
+     target.setSize(size.x,size.y)
+     const contactScale=moving&&size.x*size.y>750000?.72:1
+     shadow.setSize(Math.ceil(size.x*contactScale),Math.ceil(size.y*contactScale))
+     composite.uniforms.detail.value=scale<1?.37:.14
      material.uniforms.zbuf.value=target.depthTexture
      composite.uniforms.image.value=target.texture
      composite.uniforms.shadow.value=shadow.texture
      const u=material.uniforms
      draw.samples=samples.length
-     u.taps.value=moving?(small?8:11):(small?12:18)
+     u.taps.value=moving?(small?10:13):(small?12:18)
      const {angle,radial}=occlusionSample(index,samples.length)
      u.rotation.value=angle
      u.radial.value=radial
@@ -247,6 +285,8 @@ export function ambient(gl,small,shadowPhase){
        if(index){cam.projectionMatrix.copy(saved);cam.projectionMatrixInverse.copy(invSaved)}
      }
      gl.setRenderTarget(shadow);plane.material=material;gl.render(pass,eye)
+     const [seed,blur]=moving?motionGlow:stillGlow
+     composite.uniforms.bloom.value=seed.texture
      const f=small?6:4,bw=Math.max(1,Math.ceil(size.x/f)),bh=Math.max(1,Math.ceil(size.y/f))
      seed.setSize(bw,bh);blur.setSize(bw,bh)
      const S=scatter.uniforms

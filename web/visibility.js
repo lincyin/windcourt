@@ -1,31 +1,28 @@
-import {Box3, Frustum, Matrix4} from 'three'
+import {Box3, Frustum, Matrix4, Ray} from 'three'
 
 // Meshopt puts nearby triangles together. Preserve its exact index order,
 // including transparent faces, and bound each consecutive run only once.
-const step=256*3
+const step=256*3,fine=16*3
 const fixed=new Set(['Interior','Shell','Roof','Upper'])
 
-function blocks(geometry,matrix){
+function bounds(geometry){
   const index=geometry.index.array,p=geometry.attributes.position
   const stride=p.data?.stride??p.itemSize,offset=p.offset??0,a=p.array
   const scale=p.normalized?1/32767:1
-  const boxes=[]
-  for(let i=0;i<index.length;i+=step){
+  return (box,i,size)=>{
     let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity
-    const end=Math.min(i+step,index.length)
+    const end=Math.min(i+size,index.length)
     for(let j=i;j<end;j++){
       const k=index[j]*stride+offset
       const u=a[k],v=a[k+1],w=a[k+2]
       x=Math.min(x,u);y=Math.min(y,v);z=Math.min(z,w)
       X=Math.max(X,u);Y=Math.max(Y,v);Z=Math.max(Z,w)
     }
-    const box=new Box3()
     box.min.set(x,y,z).multiplyScalar(scale)
     box.max.set(X,Y,Z).multiplyScalar(scale)
     if(p.normalized){box.min.clampScalar(-1,1);box.max.clampScalar(-1,1)}
-    boxes.push(box.applyMatrix4(matrix).expandByScalar(.00025))
+    return box
   }
-  return boxes
 }
 
 export function prepareVisibility(scene,model){
@@ -45,7 +42,10 @@ export function prepareVisibility(scene,model){
     const world=g.boundingBox.clone().applyMatrix4(mesh.matrixWorld).expandByScalar(.00025)
     mesh.intersectsFrustum=f=>f.intersectsBox(world)
     if(g.index.count<=step)return
-    const boxes=blocks(g,mesh.matrixWorld)
+    const bound=bounds(g),boxes=[]
+    for(let i=0;i<g.index.count;i+=step){
+      boxes.push(bound(new Box3(),i,step).applyMatrix4(mesh.matrixWorld).expandByScalar(.00025))
+    }
     const range=(first,end)=>g.setDrawRange(first*step,Math.min(g.index.count,end*step)-first*step)
     const reset=()=>g.setDrawRange(0,Infinity)
     // Keep one draw per material. Only drop a prefix or suffix if EVERY
@@ -62,20 +62,48 @@ export function prepareVisibility(scene,model){
     // Ray tests can skip interior runs too. Use Three's own triangle tests
     // to keep original face IDs, sidedness, UVs and distance ordering.
     const raycast=mesh.raycast
+    const inverse=mesh.matrixWorld.clone().invert(),local=new Ray(),box=new Box3()
+    const detail=[]
+    // Build the second level only for blocks the user actually points at.
+    // Packed local bounds need six numbers per run, even on busy meshes.
+    function refine(i){
+      const start=i*step,stop=Math.min(start+step,g.index.count)
+      // Quantized positions lie in [-1,1]. Their padding is larger than
+      // Float32 rounding. Keep double precision for arbitrary coordinates.
+      const Storage=p.normalized?Float32Array:Float64Array
+      const runs=new Storage(Math.ceil((stop-start)/fine)*6)
+      for(let j=start,k=0;j<stop;j+=fine,k+=6){
+        bound(box,j,fine).expandByScalar(.00001)
+        box.min.toArray(runs,k)
+        box.max.toArray(runs,k+3)
+      }
+      return runs
+    }
     mesh.raycast=(caster,hits)=>{
       const ray=caster.ray
       if(!ray.intersectsBox(world))return
-      let first=-1
+      local.copy(ray).applyMatrix4(inverse)
+      let first=-1,end=0
+      function flush(){
+        if(first<0)return
+        g.setDrawRange(first,Math.min(g.index.count,end)-first)
+        raycast.call(mesh,caster,hits)
+        first=-1
+      }
       try{
-        for(let i=0;i<=boxes.length;i++){
-          if(i<boxes.length&&ray.intersectsBox(boxes[i])){
-            if(first<0)first=i
-          }else if(first>=0){
-            range(first,i)
-            raycast.call(mesh,caster,hits)
-            first=-1
+        for(let i=0;i<boxes.length;i++){
+          if(!ray.intersectsBox(boxes[i]))continue
+          const runs=detail[i]??=refine(i)
+          for(let k=0,j=i*step;k<runs.length;k+=6,j+=fine){
+            box.min.fromArray(runs,k)
+            box.max.fromArray(runs,k+3)
+            if(!local.intersectsBox(box))continue
+            if(j!==end)flush()
+            if(first<0)first=j
+            end=j+fine
           }
         }
+        flush()
       }finally{reset()}
     }
   })

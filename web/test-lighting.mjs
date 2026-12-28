@@ -29,7 +29,16 @@ import {MeshoptDecoder} from 'meshoptimizer'
 await MeshoptDecoder.ready
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder})
 const root=(await io.read('house.glb')).getRoot()
-const {rooms:lamps,day,coves,aliases}=read('lighting')
+const {rooms:lamps,day,coves,aliases,temperature}=read('lighting')
+assert.equal(temperature.default,3500)
+assert.equal(temperature.kitchen,4000)
+assert(temperature.linearRGB[3500][2]<temperature.linearRGB[4000][2])
+// The island shares the kitchen temperature. The adjacent corridor stays warm.
+assert.deepEqual(temperature.taskCircuits,[8,9,10,57,79,...lamps[5].map(([i])=>i)].sort((a,b)=>a-b))
+assert(walk.can(1.88,3.56))
+assert.equal(id(1.88,3.56),14)
+const textured=new Set(['Gallery','Packaging'])
+assert.equal(root.listMaterials().find(m=>m.getName()==='FrostedWindow').getAlphaMode(),'OPAQUE')
 const controls=lamps.flat().map(([code])=>code), wanted=new Set(controls)
 assert.equal(lamps.length,rooms.length)
 assert.equal(wanted.size,controls.length)
@@ -42,6 +51,12 @@ const affected=new Set(),diffusers=new Set()
 let vertices=0
 for(const mesh of root.listMeshes())for(const primitive of mesh.listPrimitives()){
  const attr=name=>primitive.getAttribute(name)
+ const material=primitive.getMaterial()
+ if(['Gallery','Packaging'].includes(material.getName())){
+   assert(material.getBaseColorTexture())
+   assert.equal(attr('TEXCOORD_0').getCount(),attr('POSITION').getCount())
+   textured.delete(material.getName())
+ }
  const k=attr('_CIRCUIT'),w=attr('_SHARE')
  for(const a of [k,w]){
    assert.equal(a.getCount(),attr('POSITION').getCount())
@@ -67,6 +82,7 @@ for(const mesh of root.listMeshes())for(const primitive of mesh.listPrimitives()
    }
  }
 }
+assert.equal(textured.size,0)
 assert.deepEqual(affected,wanted)
 for(let i=0;i<roof.spots.length;i++)assert(diffusers.has(i))
 for(let i of coves)assert(diffusers.has(i))

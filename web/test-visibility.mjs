@@ -34,7 +34,38 @@ function pick(x){
 const positions=[1,8.2,-6.2,-2,1.28],reference=positions.map(pick)
 assert.equal(reference[0].length,512)
 assert.equal(reference[2].length,273)
+// In one coarse block, only two separated ranges cross the local ray.
+// The latter runs across the 256-triangle boundary into a short tail.
+const sparse=g.clone(),ids=[]
+for(let i=0;i<265;i++){
+  const start=i<16||i>=240?3:6
+  ids.push(start,start+1,start+2)
+}
+sparse.setIndex(ids)
+sparse.computeBoundingBox()
+sparse.computeBoundingSphere()
+const rotated=new T.Mesh(sparse)
+rotated.scale.set(.7,2,3)
+rotated.rotation.set(.1,.6,-.2)
+fixed.add(rotated)
+rotated.updateMatrixWorld()
+const probe=new T.Raycaster()
+probe.set(new T.Vector3(0,0,2).applyMatrix4(rotated.matrixWorld),
+  new T.Vector3(0,0,-1).transformDirection(rotated.matrixWorld))
+const trace=()=>probe.intersectObject(rotated,false).map(h=>[h.distance,h.faceIndex,h.point])
+const expected=trace(),ranges=[]
+assert.equal(expected.length,41)
+rotated.raycast=function(caster,hits){
+  ranges.push([sparse.drawRange.start/3,sparse.drawRange.count/3])
+  T.Mesh.prototype.raycast.call(this,caster,hits)
+}
 prepareVisibility(scene,model)
+for(let i=0;i<2;i++){
+  ranges.length=0
+  assert.deepEqual(trace(),expected)
+  assert.deepEqual(ranges,[[0,16],[240,25]])
+  assert.deepEqual(sparse.drawRange,{start:0,count:Infinity})
+}
 const whole=()=>assert.deepEqual(g.drawRange,{start:0,count:Infinity})
 assert.equal(moving.raycast,T.Mesh.prototype.raycast)
 assert.equal(moving.onBeforeRender,T.Mesh.prototype.onBeforeRender)

@@ -114,7 +114,9 @@ for o in sc.objects:
     part=o
     botanical=any(material_id(s.material).startswith('fern-') for s in o.material_slots)
     # Keep the small stems, stippled fruit skins and patterned bowl intact.
-    if tags.get(o) in casements:continue
+    # These small prop meshes are already tessellated for the web. Decimation
+    # can collapse grouped items such as hanging tools or the seams of a coat.
+    if tags.get(o) in casements or o.get('Web props 34'):continue
     if any(material_id(s.material).startswith('fruit30-') for s in o.material_slots):continue
     featured=botanical or mid.startswith('lamp28-') or o.name.startswith(('Chimera · ','Hashira · ')) or o.get("Pantry item") or mid.startswith(('washer-','weiyi-','library-','evedal-','aesop-'))
     while part is not None:
@@ -192,11 +194,11 @@ finishes={
     'Alloy':(.33,.62,1),'Chrome':(.135,.91,1),'Polished':(.049,.97,1),'Brushed':(.28,.86,1),'Mirror':(.07,.85,1),
     'Board':(.44,0,1),'Oak':(.43,0,1),'Table':(.43,0,1),'Floor':(.58,0,1),'Travertine':(.435,0,1),
     'Quartz':(.30,0,1),'Earthenware':(.61,0,1),'Corian':(.37,0,1),'Tile':(.43,0,1),
-    'Window':(.12,.05,.12),'SatinGlass':(.63,0,.72),'FlutedGlass':(.19,.04,.34),
+    'Window':(.12,.05,.12),'SatinGlass':(.63,0,.72),'FrostedWindow':(.57,0,1),'FlutedGlass':(.19,.04,.34),
     'Glass':(.16,.04,.31),'Shade':(.79,0,.66),'Light':(.42,0,1),
     'Textile':(.79,0,1),'Wool':(.81,0,1),'Loop':(.84,0,1),'Velvet':(.74,0,1),'Fur':(.91,0,1),'Canvas':(.72,0,1),'Display':(.48,0,1)}
 kind={
-    'glass':'Window','showglass':'FlutedGlass','acid':'SatinGlass','cornerfrost':'SatinGlass',
+    'glass':'Window','showglass':'FlutedGlass','acid':'SatinGlass','cornerfrost':'FrostedWindow',
     'crystal':'Glass','water':'Glass','greyglass':'Glass','sheer':'Shade',
     'mirror':'Mirror','floor':'Floor','roman-white':'Travertine',
     'maruni-oak':'Oak','quartz-light':'Quartz','earthenware':'Earthenware','corian-white':'Corian','tile':'Tile','tile2':'Tile',
@@ -256,6 +258,12 @@ for key,code in diffusers.items():
 
 texnames.update(Folio='folio',BlackBoard='blackwood')
 texnames['Papers']='papers'
+texnames['Gallery']='pond'
+for i in range(3):kind['gallery34-'+str(i)]='Gallery'
+finishes['Gallery']=(.77,0,1.)
+texnames['Packaging']='packaging'
+kind['store34-labels']='Packaging'
+finishes['Packaging']=(.41,.0,1.)
 texnames['Stainless']='hairline'
 texnames['Quartz']='crystal_grain'
 # M0 uses one slab shader. Its tint is shared between all primitives.
@@ -337,7 +345,7 @@ def surface(m):
     if f=='Oak':co=(np.asarray(co)*1.23).clip(0,1)
     if f=='Table':co=[.79,.58,.37]
     if f in ('Textile','Wool','Velvet','Loop','Fur'):co=(np.asarray(co)*1.23).clip(0,1)
-    if f in ('Display','Canvas','Papers','Folio','BlackBoard'):co=[1,1,1]
+    if f in ('Display','Canvas','Papers','Gallery','Packaging','Folio','BlackBoard'):co=[1,1,1]
     palette[m]=(mid,f,np.array(co))
     return palette[m]
 
@@ -470,9 +478,9 @@ for obj,c in scene_objs:
             if f in uvset:
                 x,y,z=p.T;dx,dy,dz=hi-lo
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
-                layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
+                layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Gallery':'Gallery','Packaging':'Packaging','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
                 if f=='Oiva':layer='Oiva'
-                if mid in ('maruni-oak','ux-papers'):assert layer in me.uv_layers
+                if mid in ('maruni-oak','ux-papers','store34-labels'):assert layer in me.uv_layers
                 if f in skin_grain:
                     u,v=skin_uv(me,idx,.5*(dx+dz),float(lo[0]*81.7)%1.)
                 elif f=='Leaf':
@@ -544,7 +552,7 @@ for obj,c in scene_objs:
                     u,v=uv[:,0],1.-uv[:,1]
                 # Wrap whole meshes by full mirrored periods. Retain continuous UVs
                 # and exactly represent all samples on a binary sub-texel grid.
-                step=32768 if f in ('Floor','Papers','Folio') else 8192
+                step=32768 if f in ('Floor','Papers','Packaging','Folio') else 8192
                 arr[:,9]=np.rint((u-2*math.floor(u.min()*.5))*step)/step
                 arr[:,10]=np.rint((v-2*math.floor(v.min()*.5))*step)/step
             if f=='Floor':
@@ -640,6 +648,11 @@ def skin_maps(key):
     return encode((normal+1.)*127.5,96),encode(tint*255.,94)
 
 def pattern(style):
+    if style=='pond':
+        packed=bpy.data.images['Summer pond 34'].packed_file.data
+        return encode(np.asarray(Image.open(io.BytesIO(packed)).convert('RGB')),96)
+    if style=='packaging':
+        return bytes(bpy.data.images['Household labels 34'].packed_file.data)
     if style in ('linen-glow','opal-glow','ash'):
         rng=np.random.default_rng(28144)
         W,H={'linen-glow':(1536,1280),'opal-glow':(160,896),'ash':(768,128)}[style]
@@ -849,7 +862,7 @@ def shadow_volume():
     for name,mats in groups.items():
         if name in origins:continue
         for f,parts in mats.items():
-            if finishes[f][2]<1 or f in ('Light','Opal','Floor','Hashira','Chimera'):continue
+            if finishes[f][2]<1 or f in ('FrostedWindow','Light','Opal','Floor','Hashira','Chimera'):continue
             for a in parts:
                 opaque.append(a[:,:3])
     v=np.concatenate(opaque).reshape(-1,3,3)

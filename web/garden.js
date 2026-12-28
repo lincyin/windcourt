@@ -99,6 +99,102 @@ function variety(type,compact,low=false){
   return g
 }
 
+// At balcony distance the silhouette of each group of leaves is more
+// important than individual blades. Each patch shares one draw, with
+// stable world-space texture and a depth-dependent atmospheric veil.
+function distantCrowns(compact,dusk){
+  const woods=new T.Group()
+  let seed=4291
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+  const material=new T.ShaderMaterial({
+    uniforms:{dusk},vertexColors:true,
+    vertexShader:`
+      varying vec3 tone;
+      varying vec3 point;
+      attribute vec3 cluster;
+      varying vec3 branch;
+      void main(){
+        branch=cluster;
+        tone=color;
+        point=position;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 point;
+      varying vec3 tone;
+      varying vec3 branch;
+      uniform float dusk;
+      float noiseAt(vec2 uv){
+        vec2 p=floor(uv),f=fract(uv);
+        f=f*f*(3.-2.*f);
+        vec4 a=vec4(p.x,p.x+1.,p.x,p.x+1.)+vec4(p.y,p.y,p.y+1.,p.y+1.)*133.73;
+        a=fract(a*.1031);
+        a*=a+33.33;
+        a=fract(a*(a+a));
+        vec2 b=mix(a.xz,a.yw,f.x);
+        return mix(b.x,b.y,f.y);
+      }
+      void main(){
+        float distanceToEye=length(cameraPosition-point);
+        vec2 uv=vec2(point.x+point.z,point.y+point.x*.18-point.z*.12);
+        float detail=noiseAt(uv*19.7);
+        float tuft=noiseAt(uv*6.48);
+        float fleck=.32*tuft+.31*detail+.37*noiseAt(uv*43.3);
+        float screenRim=length(cross(branch,normalize(cameraPosition-point)));
+        // Break up the outline, keeping the same branch silhouettes
+        // during camera movement and in the cached background.
+        if(screenRim>.49+.59*tuft+.25*detail)discard;
+        vec3 leaves=tone*(.12+fleck*1.58)*(.64+.50*max(0.,branch.y+.27*branch.x));
+        vec3 air=mix(vec3(1.41,1.62,1.75),vec3(.042,.073,.13),dusk);
+        float haze=.076+.387*smoothstep(6.,32.,distanceToEye);
+        leaves=mix(leaves,leaves*vec3(.021,.054,.133)+vec3(.003,.007,.015),dusk);
+        gl_FragColor=vec4(mix(leaves,air,haze),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  })
+  const unit=new T.IcosahedronGeometry(1,0)
+  const positions=unit.getAttribute('position')
+  for(let tier=0;tier<3;tier++)for(let side=0;side<2;side++){
+    const xyz=[],rgb=[],clusters=[]
+    const distance=16.7+5.2*tier
+    // Interlock the rows at the corner so the view from the piano
+    // continues around the return window, even at oblique angles.
+    for(let i=0;i<11+tier;i++){
+      const across=-distance+3.6*i+random()*1.3
+      const depth=distance+random()*1.9
+      const x=side?across:depth,z=side?-depth:across
+      const y=.61+tier*.38+.44*Math.sin(1.55*i+side*2+tier)+random()*.95
+      const hue=[.10+random()*.093,.218+random()*.136,.057+random()*.036]
+      const lobes=compact?37:57
+      for(let j=0;j<lobes;j++){
+        const angle=j*2.4,radius=Math.sqrt(j/lobes)
+        const dx=x+Math.cos(angle)*radius*2.45,dz=z+Math.sin(angle)*radius*2.38
+        const dy=y-2.15*radius*radius+random()*.74
+        const size=(compact?.71:.57)+random()*.61,light=.64+random()*.66
+        for(let k=0;k<positions.count;k++){
+          const a=positions.getX(k),b=positions.getY(k),c=positions.getZ(k)
+          const irregular=size*(1+.14*Math.sin(a*30+b*84+c*57+angle))
+          clusters.push(a,b,c)
+          xyz.push(dx+a*irregular,dy+b*irregular*(b<0&&j>lobes*.61?7.:1.24),dz+c*irregular)
+          const value=light*(1+.28*b+.16*a-.08*c)
+          rgb.push(hue[0]*value,hue[1]*value,hue[2]*value)
+        }
+      }
+    }
+    const g=new T.BufferGeometry()
+    g.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
+    g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
+    g.setAttribute('cluster',new T.Float32BufferAttribute(clusters,3))
+    g.computeBoundingBox()
+    const m=new T.Mesh(g,material)
+    m.raycast=()=>{}
+    woods.add(m)
+  }
+  unit.dispose()
+  return woods
+}
+
 export function makeGarden(scene,trees,compact){
   const grove=new T.Group(), variants=Array.from({length:4},(_,i)=>variety(i,compact))
   const planting=trees.map(row=>row.slice())
@@ -218,24 +314,40 @@ export function makeGarden(scene,trees,compact){
   // Render the exterior alone. Store a continuous blur factor in alpha,
   // so window edges, glass reflections and room plants always stay sharp.
   // Reuse this view for every subpixel pass and for stationary interactions.
+  const woods=distantCrowns(compact,material.uniforms.dusk)
   const outside=new T.Scene(),canopy=grove.clone(),skyCopy=sky.clone()
-  outside.add(canopy,skyCopy)
+  const distant=woods.clone()
+  outside.add(canopy,skyCopy,distant)
+  for(const tree of [...woods.children,...distant.children]){
+    tree.intersectsFrustum=f=>f.intersectsBox(tree.geometry.boundingBox)
+  }
+  // The default spheres include a great deal of empty sky, especially
+  // around the low, wide crowns. Neither group moves after planting.
+  for(const [i,tree] of grove.children.entries()){
+    const bounds=tree.geometry.boundingBox.clone().applyMatrix4(tree.matrix).expandByScalar(.001)
+    tree.intersectsFrustum=canopy.children[i].intersectsFrustum=f=>f.intersectsBox(bounds)
+  }
   const target=new T.WebGLRenderTarget(1,1,{
     type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
   })
   const plate=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     depthWrite:false,
-    uniforms:{layer:{value:target.texture},stepUV:{value:new T.Vector2()},size:{value:1}},
+    uniforms:{warp:{value:new T.Matrix4()},layer:{value:target.texture},stepUV:{value:new T.Vector2()},size:{value:1}},
     vertexShader:`
-      varying vec2 pos;
-      void main(){pos=uv;gl_Position=vec4(position.xy,1.,1.);}
+      uniform mat4 warp;
+      varying vec3 source;
+      void main(){
+        source=(warp*vec4(position.xy,0.,1.)).xyw;
+        gl_Position=vec4(position.xy,1.,1.);
+      }
     `,
     fragmentShader:`
       uniform sampler2D layer;
       uniform vec2 stepUV;
       uniform float size;
-      varying vec2 pos;
+      varying vec3 source;
       void main(){
+        vec2 pos=.5+.5*source.xy/source.z;
         float depth=textureLod(layer,pos,1.).a;
         float spread=(.37+2.02*depth)*size;
         float level=clamp(log2(spread*1.36),0.,3.5);
@@ -251,38 +363,70 @@ export function makeGarden(scene,trees,compact){
       }`
   }))
   plate.frustumCulled=false;plate.visible=false;plate.renderOrder=5;plate.raycast=()=>{}
-  scene.add(grove,sky,plate)
-  const size=new T.Vector2(),last=new T.Matrix4(),projection=new T.Matrix4()
-  let evening=null
-  function focus(gl,camera,night){
+  scene.add(grove,sky,plate,woods)
+  const size=new T.Vector2(),capture=new T.PerspectiveCamera(),lens=new T.Matrix4()
+  const uniforms=plate.material.uniforms,warp=uniforms.warp.value
+  let evening=null,padded=false
+  // The exterior is static. With the same optical centre the new view is
+  // an exact projective transform of the previous one, at every depth.
+  // Keep a margin for the blur kernel and reject corners behind the eye.
+  const corner=new T.Vector4()
+  function enclosed(){
+    for(let y=-1;y<=1;y+=2)for(let x=-1;x<=1;x+=2){
+      corner.set(x,y,0,1).applyMatrix4(warp)
+      if(Math.max(Math.abs(corner.x),Math.abs(corner.y))>=corner.w*.975)return false
+    }
+    return true
+  }
+  function reproject(camera){
+    warp.multiplyMatrices(capture.projectionMatrix,capture.matrixWorldInverse)
+      .multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse)
+  }
+  function focus(gl,camera,night,moving=false){
     if(!gl.extensions.has('EXT_color_buffer_float'))return
     gl.getDrawingBufferSize(size)
     const ratio=Math.min(1,(compact?1410:1930)/Math.max(size.x,size.y))
     const w=Math.max(1,Math.round(size.x*ratio)),h=Math.max(1,Math.round(size.y*ratio))
-    if(target.width!==w||target.height!==h||evening!==night||
-       !last.equals(camera.matrixWorld)||!projection.equals(camera.projectionMatrix)){
+    const sameEye=capture.position.equals(camera.position)
+    const valid=evening===night&&sameEye&&lens.equals(camera.projectionMatrix)&&target.width===w&&target.height===h
+    let reuse=valid&&!padded&&capture.matrixWorld.equals(camera.matrixWorld)
+    if(valid&&moving&&padded){
+      reproject(camera)
+      reuse=enclosed()
+    }
+    if(!reuse){
       target.setSize(w,h)
-      plate.material.uniforms.stepUV.value.set(1/w,1/h)
-      plate.material.uniforms.size.value=Math.max(w,h)/1280
+      capture.copy(camera,false)
+      lens.copy(camera.projectionMatrix)
+      // Only widen the view while turning. Take a fresh full-resolution
+      // exposure on translation, relighting, resize and at rest.
+      padded=moving&&valid
+      if(padded){
+        const m=capture.projectionMatrix.elements
+        m[0]/=1.24;m[5]/=1.20
+        capture.projectionMatrixInverse.copy(capture.projectionMatrix).invert()
+        reproject(camera)
+      }else warp.identity()
+      uniforms.stepUV.value.set(1/w,1/h)
+      uniforms.size.value=Math.max(w,h)/(padded?1560:1280)
       skyCopy.position.copy(camera.position)
       const saved=gl.getRenderTarget()
       material.uniforms.capture.value=1
       try{
         gl.setRenderTarget(target)
-        gl.render(outside,camera)
+        gl.render(outside,capture)
       }finally{
         material.uniforms.capture.value=0
         gl.setRenderTarget(saved)
       }
-      last.copy(camera.matrixWorld)
-      projection.copy(camera.projectionMatrix)
       evening=night
     }
-    grove.visible=sky.visible=false
+    grove.visible=sky.visible=woods.visible=false
     plate.visible=true
   }
-  return {grove,planting,focus,update(camera,walk,flat,night){
+  return {grove,woods,planting,focus,update(camera,walk,flat,night){
     plate.visible=false
+    woods.visible=walk&&!flat
     sky.visible=walk
     sky.position.copy(camera.position)
     grove.visible=!flat

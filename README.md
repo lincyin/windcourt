@@ -2,11 +2,21 @@
 
 [Open the 3D tour](https://lincyin.github.io/windcourt/) in a WebGL 2 browser. The public viewer loads the apartment directly, with no sign-in or access key.
 
-Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points.
+Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 16 starting points across 15 lighting zones.
 
 The tour follows the first Chinese or English entry in your browser’s language preferences. It uses Simplified Chinese for all Chinese locales and defaults to English if neither language is listed. Changing the language keeps your view, open panels and light settings intact.
 
 The compass turns with the camera. Its red tip always points north, toward the kitchen windows. The trees are illustrative, with taller crowns on the north side and lower ones close to sill height elsewhere. From the fifth floor, overlapping crowns hide the trunks. More distant leaves soften progressively, while nearby window hardware and indoor plants remain sharp. The floor plan hides the garden.
+
+The walk-in closets hold four seasons of clothing, with menswear on the left and womenswear on the right. The storage room has stocked wire shelves and a wall of tools. On the balcony, the cat’s water fountain and snack bowl sit away from the litter tray. The guest bathroom has two light-diffusing privacy panes and tiled sills.
+
+Three oak frames in the main bedroom corridor show consecutive sections of *Summer Pond*, an original AI-generated Impressionist painting. The storage room holds a large suitcase and a carry-on. Each walk-in closet holds one more large suitcase. The household labels are hand-drawn approximations based on products from [Blue Moon](https://bluemoon.com.cn/en/cleanDetail/32), [OMO](https://www.unilever.com.cn/brands/home-care/omo/), [Vinda](https://www.vinda.com/product/p1/vinda/index.html) and [Dettol](https://www.dettol.com.cn/product/index/0/2).
+
+The lighting uses 3500 K throughout the apartment, with 4000 K for the kitchen and island. The 55 recessed spotlights use an estimated 40° beam angle.
+
+The media console includes an [Apple TV 4K](https://support.apple.com/en-gb/111839) and a horizontal [PS5 Pro](https://blog.playstation.com/2024/11/07/getting-started-with-playstation-5-pro-out-today/). Both are custom models based on published dimensions.
+
+While you turn in place, the viewer reprojects a wider view of the trees. It refreshes the view when you move, change the lighting or stop turning. The interior keeps its own full-resolution colour buffer.
 
 Revision 30 adds two top-hung windows to the second bedroom. Click or tap either pane or its lower handle. The handle turns first, then the bottom edge swings out. Select it again to close. The 18-degree opening is a visual estimate.
 

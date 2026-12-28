@@ -43,7 +43,8 @@ def describe(obj, graph):
         assert data.type == "POINT", obj.name
     row = dict(name=obj.name, collection=obj.users_collection[0].name.split()[0],
                type=data.type, p=web(world.translation), dir=web(normal),
-               u=web(u), v=web(v), color=[round(c, 8) for c in data.color],
+               u=web(u), v=web(v), color=[round(c * (data.temperature_color[i] if data.use_temperature else 1.), 8)
+                                         for i,c in enumerate(data.color)],
                energy=round(data.energy, 8), exposure=data.exposure, angle=angle,
                blend=getattr(data, "spot_blend", 0.), shape=getattr(data, "shape", ""),
                radius=getattr(data, "shadow_soft_size", 0.),

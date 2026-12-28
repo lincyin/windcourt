@@ -37,7 +37,7 @@ for i in doc['scenes'][0]['nodes']:
   c=get(a['COLOR_0'])[:,:3]
   c=V(c)/np.iinfo(c.dtype).max
   f=get(t['indices']).reshape(-1,3).astype('i')+total
-  if name in ('Shell','Roof','Interior','Upper') and 'alphaMode' not in m and mid not in ('Opal','Light','Downlight'):
+  if name in ('Shell','Roof','Interior','Upper') and 'alphaMode' not in m and mid not in ('Opal','Light','Downlight','FrostedWindow'):
    opaque.append(f)
   if mid.startswith('Fruit') or mid in ('Matte','Satin','Tile','Board','Floor','Travertine','Quartz','Corian','Oak','Gloss','Textile','Acoustic','Velvet','Fur','Loop','Wool','BlackBoard','Table','Earthenware'):rings.append(f)
   if mid=='Floor':c*=.51
@@ -113,6 +113,17 @@ data=np.zeros((count,6),'f')
 sources=circuits.rig(fixtures['N01'])
 config=json.loads((root.parent/'web'/'lighting.json').read_text())
 aliases=config['aliases']
+# Use the same linear RGB as Blender's native temperature control, also
+# for helper emitters cloned from a different room. Normalize their power
+# to the original preview exposure. Sky lights keep their measured colour.
+temp=config['temperature']
+tints=V([temp['linearRGB'][str(temp['kitchen' if i in temp['taskCircuits'] else 'default'])]
+         for i in range(128)])*.78
+for code,src in sources:
+ src['color']=tints[aliases.get(str(code),code)]
+for i,src in enumerate(spots):
+ assert src['type']=='SPOT' and math.isclose(src['angle'],math.radians(40),abs_tol=.00001)
+ src['color']=tints[i]
 direct=np.zeros((count,128),'f')
 def emit(a,channel=None,switch=None):
  day=channel is not None
@@ -146,7 +157,9 @@ def emit(a,channel=None,switch=None):
   elif spot:
    edge=np.cos(.5*a['angle'])
    t=np.clip((outgoing-edge)/((1.-edge)*max(a['blend'],.055)),0.,1.)
-   z=power*.052*(t*t*(3.-2.*t))
+   # Concentrate flux over the narrower, soft-edged spot beam.
+   solid_angle=(1.-edge)*(1.-.5*a['blend'])
+   z=power*.052*(.1136/solid_angle)*(t*t*(3.-2.*t))
   else:
    t=np.clip((outgoing-np.cos(.5*a['angle']))/(1.-np.cos(.5*a['angle'])),0.,1.)
    z=power*(.068 if day else .113)*t
@@ -202,7 +215,11 @@ del direct
 lo=V([.35,.35,.35,.12,.08,.06])
 energy=data.copy()
 # Pass a small part of the old narrow LED field into the diffuse solution.
-energy[:,3:]+=lamp[ids,None]*V([.21,.15,.098])
+colour=components@tints
+total=components.sum(axis=1,keepdims=True)
+np.divide(colour,total,out=colour,where=total>0)
+energy[:,3:]+=lamp[ids,None]*.21*colour
+del colour,total
 light=energy.copy()
 for k in range(3):
  radiance=np.zeros((len(idx)+1,6),'f')

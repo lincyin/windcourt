@@ -64,6 +64,13 @@ open().catch(e=>{
 function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  const compass=makeCompass(site.north,onChange)
  const roomName=i=>translated(en.rooms,rooms[i][0])
+ // The two bays share one lighting zone but have separate entrances.
+ const closet=14
+ const entries=rooms.map((_,i)=>({i,left:false}))
+ entries.splice(closet,0,{i:closet,left:true})
+ const entryName=(i,left)=>i===closet?t(left?'menswear':'womenswear'):roomName(i)
+ let leftBay=false
+ const entryIndex=()=>room===closet&&!leftBay?closet+1:room
  const grid=createNav(nav), scene=new T.Scene(),gl=new T.WebGLRenderer({canvas,context,alpha:true})
  const shadowPhase={value:0}
  const draw=ambient(gl,touch,shadowPhase)
@@ -137,7 +144,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const m=o.material
    for(const map of [m.map,m.normalMap])if(map)map.anisotropy=Math.min(gl.capabilities.getMaxAnisotropy(),16)
    if(m.transparent){m.depthWrite=false;m.forceSinglePass=true}
-   o.castShadow=!m.transparent&&o.parent!==roof&&o.parent!==upper
+   o.castShadow=!m.transparent&&m.name!=='FrostedWindow'&&o.parent!==roof&&o.parent!==upper
    o.receiveShadow=!m.transparent
    if(m.name==='Desktop')o.material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:new T.Color(1.23,1.23,1.23)})
    if(m.name==='Light')m.emissiveIntensity=2.1
@@ -156,6 +163,13 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    redraw:()=>refreshLight()
  })
  const circuits={value:lamps.values}
+ // Keep the direct source colour in sync with the offline irradiance bake.
+ const temp=lighting.temperature
+ const rgb=k=>new T.Color(...temp.linearRGB[k]).multiplyScalar(.78)
+ const home=rgb(temp.default),kitchen=rgb(temp.kitchen)
+ const task=new Float32Array(128)
+ for(const index of temp.taskCircuits)task[index]=1
+ const tint=index=>task[index]?kitchen:home
  const evening={value:0},lit=new Set()
  // Rotate the PCF disk independently of the pixel jitter. The same cached
  // depth map now contributes fresh shadow samples to every still pass.
@@ -176,6 +190,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  probes.minFilter=T.LinearMipmapLinearFilter
  probes.magFilter=T.LinearFilter
  probes.generateMipmaps=true;probes.needsUpdate=true
+ const stripTints=lighting.coves.map(tint)
  const strips=roof.userData.coves.map(a=>new T.Vector4(...a))
  model.traverse(o=>{
    if(!o.isMesh||!o.material.isMeshStandardMaterial||lit.has(o.material))return
@@ -186,6 +201,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const bounce=['Satin','Matte','Gloss','Board','Tile'].includes(m.name)
    const cloth=['Textile','Wool','Loop','Velvet','Fur','Acoustic'].includes(m.name)
    const wood=['Floor','Table','Oak','DarkAsh','BlackBoard'].includes(m.name)
+   const frost=m.name==='FrostedWindow'
+   const ribbed=m.name==='FlutedGlass'
    const leaf=m.name==='Leaf'
    const mirror=m.name==='Mirror'
    // The silver layer also covers small vanity discs and distant mirrors.
@@ -193,7 +210,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    if(m.name==='Floor')m.roughness=.51
    if(m.name==='Travertine')m.normalScale.setScalar(.71)
    m.onBeforeCompile=shader=>{
-     Object.assign(shader.uniforms,{evening,shadesOpen,interior,circuits,shadowPhase})
+     Object.assign(shader.uniforms,{evening,shadesOpen,interior,circuits,shadowPhase,task:{value:task},homeTint:{value:home},kitchenTint:{value:kitchen}})
      shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',shadowChunk)
      if(wood){
        // Use the filtered grain already sampled for colour. No second lookup
@@ -204,12 +221,58 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
            float grain=dot(sampledDiffuseColor.rgb,vec3(.23,.68,.09));
            roughnessFactor+=clamp((.5-grain)*.15,-.04,.04);
          #endif
+       `).replace('#include <normal_fragment_maps>',`
+         #include <normal_fragment_maps>
+         #if defined(USE_MAP) && !defined(USE_NORMALMAP)
+           // Convert the slope of the filtered oak grain to a small relief
+           // in metres. Suppress grazing, degenerate and subpixel detail.
+           vec3 dx=-dFdx(vViewPosition),dy=-dFdy(vViewPosition);
+           vec3 a=cross(dy,normal),b=cross(normal,dx);
+           float det=dot(dx,a);
+           vec3 grad=a*dFdx(grain)+b*dFdy(grain);
+           float fade=1.-smoothstep(.000004,.000064,max(dot(dx,dx),dot(dy,dy)));
+           float amount=.00048*fade*sign(det)/max(abs(det),1.e-9);
+           vec3 tilt=amount*grad;
+           normal=normalize(normal-tilt*min(1.,.065*inversesqrt(dot(tilt,tilt)+1.e-8)));
+         #endif
+       `)
+     }
+     if(frost){
+       // Diffuse transmission only. Write depth on both panes so neither
+       // tree silhouettes nor the lit interior resolve through the glass.
+       shader.vertexShader='varying vec3 pane;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+         '#include <begin_vertex>\n pane=(modelMatrix*vec4(transformed,1.)).xyz;')
+       shader.fragmentShader='varying vec3 pane;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+         float elevation=smoothstep(.12,2.48,pane.y);
+         float incidence=abs(dot(normal,normalize(vViewPosition)));
+         float rolloff=.72+.28*incidence;
+         vec3 exterior=mix(vec3(.76,.82,.71),vec3(1.45,1.51,1.55),elevation);
+         vec3 through=mix(exterior,vec3(.01,.018,.037)*(.6+elevation),evening);
+         outgoingLight=outgoingLight*mix(.19,.52,evening)+through*rolloff;
+         #include <opaque_fragment>
+       `)
+     }
+     if(ribbed){
+       // The exported U coordinate repeats every 12 mm. Bend specular
+       // highlights at that pitch, filtering before the ridges alias.
+       shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+         #include <normal_fragment_maps>
+         #ifdef USE_MAP
+           float band=1.-smoothstep(.12,.44,fwidth(vMapUv.x));
+           vec3 axis=cross(viewMatrix[1].xyz,normal);
+           normal=normalize(normal+axis*(.46*band*sin(6.2831853*vMapUv.x)));
+           float fresnel=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+           diffuseColor.a=mix(diffuseColor.a,.68,fresnel*fresnel*fresnel*fresnel);
+         #endif
        `)
      }
      shader.vertexShader=`
-       uniform vec4 circuits[32];
+       uniform vec4 circuits[32],task[32];
+       uniform vec3 homeTint,kitchenTint;
+       float kitchenAt(int code){return task[code/4][code%4];}
        attribute vec4 _circuit, _share;
        varying float lampLevel;
+       varying vec3 sourceTint;
        float powerAt(int code){return circuits[code/4][code%4];}
        attribute vec4 _sky;
        attribute vec4 _flux;
@@ -221,11 +284,17 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
        vec4 onMask=vec4(powerAt(keys.x),powerAt(keys.y),powerAt(keys.z),powerAt(keys.w));
        lampLevel=dot(_share,onMask);
        daylight=4.*_sky*_sky;
-       fixtures=4.*_flux.rgb*_flux.rgb*lampLevel;
-       daylight.w*=lampLevel;
+       // With both zones on, retain the baked colour, including surface
+       // bounces. Remove only the switched-off zone at shared thresholds.
+       vec4 cool=vec4(kitchenAt(keys.x),kitchenAt(keys.y),kitchenAt(keys.z),kitchenAt(keys.w));
+       vec3 delta=kitchenTint-homeTint;
+       vec3 allTint=homeTint+delta*dot(_share,cool);
+       sourceTint=homeTint*lampLevel+delta*dot(_share*onMask,cool);
+       fixtures=4.*_flux.rgb*_flux.rgb*(sourceTint/allTint);
      `)
      shader.fragmentShader=`
        varying float lampLevel;
+       varying vec3 sourceTint;
        uniform float evening,interior;
        uniform vec2 shadesOpen;
        varying vec4 daylight;
@@ -234,7 +303,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
        vec2 fabric=mix(vec2(.64,.61),vec2(1.07),shadesOpen);
        float sky=daylight.x+dot(daylight.yz,fabric);
        vec3 sunRoom=sky*vec3(1.0,.956,.89)*(1.28/(1.+.61*sky));
-       vec3 luminaire=fixtures*vec3(.785,.741,.721)+vec3(1.,.68,.395)*daylight.w*.115;
+       vec3 luminaire=fixtures*.77+sourceTint*daylight.w*.115;
        vec3 bounce=mix(sunRoom+luminaire*.86,
                        luminaire+min(sky,.92)*vec3(.024,.039,.091),evening);
        // Keep the live specular response. Only diffuse energy is precomputed.
@@ -243,7 +312,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      `)
      if(['Light','Downlight','Opal'].includes(m.name)){
        shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
-         '#include <emissivemap_fragment>\n totalEmissiveRadiance*=lampLevel;')
+         '#include <emissivemap_fragment>\n totalEmissiveRadiance*=sourceTint;')
      }
      if(m.name==='Shade'){
        // Retain the optical density of the hem and the gradient across
@@ -314,11 +383,12 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      }
      if(bounce){
        shader.uniforms.coveLines={value:strips}
+       shader.uniforms.coveTints={value:stripTints}
        shader.vertexShader='varying vec3 finishPosition;\n'+shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n finishPosition=(modelMatrix*vec4(transformed,1.)).xyz;')
-       shader.fragmentShader='varying vec3 finishPosition;uniform vec4 coveLines['+strips.length+'];\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+       shader.fragmentShader='varying vec3 finishPosition;uniform vec4 coveLines['+strips.length+'];uniform vec3 coveTints['+strips.length+'];\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
           if(finishPosition.y>2.22){
             vec3 nw=inverseTransformDirection(normal,viewMatrix);
-            float falloff=0.;
+            vec3 falloff=vec3(0.);
             for(int i=0;i<${strips.length};i++){
               vec4 line=coveLines[i];
               vec3 v=line.xyz-finishPosition;
@@ -330,10 +400,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
                 float dist=sqrt(d2+.00004);
                 float facing=max(0.,dot(nw,v)/dist);
                 float shield=1.-smoothstep(.007,.089,v.y);
-                falloff+=shield*(.14+.86*facing)*(4.6*exp(-dist*18.)+.45*exp(-dist*5.))*(1.-smoothstep(.4,.6,dist));
+                falloff+=coveTints[i]*shield*(.14+.86*facing)*(4.6*exp(-dist*18.)+.45*exp(-dist*5.))*(1.-smoothstep(.4,.6,dist));
               }
             }
-            outgoingLight+=diffuseColor.rgb*vec3(1.,.737,.498)*falloff*mix(.55,1.82,evening);
+            outgoingLight+=diffuseColor.rgb*falloff*mix(.55,1.82,evening);
           }
           #include <opaque_fragment>
        `)
@@ -346,19 +416,20 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
        #include <opaque_fragment>
      `)
    }
-   m.customProgramCacheKey=()=>['Light','Opal','Downlight'].includes(m.name)?'diffuser':wood?'grain':leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
+   m.customProgramCacheKey=()=>['Light','Opal','Downlight'].includes(m.name)?'diffuser':wood?'grain':frost?'frosted-window':ribbed?'reeded':leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
  })
  // Keep apertures recessed. Side views still see the baffle around the lens.
  const lenses=roof.userData.spots
- const glass=new T.InstancedMesh(new T.CircleGeometry(.013,20),new T.MeshBasicMaterial({color:new T.Color(7.2,5.4,3.41),side:T.DoubleSide}),lenses.length)
+ const glass=new T.InstancedMesh(new T.CircleGeometry(.013,20),new T.MeshBasicMaterial({color:new T.Color(7.2,7.2,7.2),side:T.DoubleSide}),lenses.length)
 
+ glass.setColorAt(0,home)
  glass.frustumCulled=false
  glass.raycast=()=>{}
  scene.add(glass)
  const receivers=[]
  model.traverse(o=>{if(o.receiveShadow)receivers.push(o)})
  const dim=new T.Color(.017,.024,.042),dusk=new T.Color(.044,.079,.163)
- let reflectionDirty=true
+ let reflectionDirty=true,sunDirty=true
  refreshLight=()=>{
    evening.value=night?1:0; interior.value=walk?1:0
    lamps.sync(night)
@@ -366,8 +437,11 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    // wash in each disabled cove. The sun and occluders have not moved.
    glass.visible=walk;glass.count=0
    for(const [i,[x,y,z]] of lenses.entries()){
-     if(lamps.values[i])glass.setMatrixAt(glass.count++,new T.Matrix4().makeRotationX(PI*.5).setPosition(x,y-.014,z))
+     if(!lamps.values[i])continue
+     glass.setColorAt(glass.count,tint(i))
+     glass.setMatrixAt(glass.count++,new T.Matrix4().makeRotationX(PI*.5).setPosition(x,y-.014,z))
    }
+   glass.instanceColor.needsUpdate=true
    glass.instanceMatrix.needsUpdate=true
    strips.forEach((v,i)=>{v.y=lamps.values[lighting.coves[i]]?roof.userData.coves[i][1]:-20})
    gl.toneMappingExposure=walk&&!night?.90:.99
@@ -383,9 +457,9 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    for(const m of lit){
      if(m.name==='Shade'){m.opacity=night?.86:.82;m.emissive.setRGB(1,.97,.915);m.emissiveIntensity=night?.017:.43}
      if(m.name==='Window'){m.emissive.setRGB(1,.99,.97);m.emissiveIntensity=night?0:.14}
-     if(m.name==='Light'){m.emissiveIntensity=night?5.2:1.68;m.emissive.setRGB(1,night?.675:.8,night?.36:.52)}
-     if(m.name==='Downlight'){m.emissive.setRGB(1,.72,.47);m.emissiveIntensity=night?6:4.1}
-     if(m.name==='Opal'){m.emissiveIntensity=night?2.86:1.65;m.emissive.setRGB(1,.685,.393)}
+     if(m.name==='Light'){m.emissiveIntensity=night?5.2:1.68;m.emissive.setScalar(1)}
+     if(m.name==='Downlight'){m.emissive.setScalar(1);m.emissiveIntensity=night?6:4.1}
+     if(m.name==='Opal'){m.emissiveIntensity=night?2.86:1.65;m.emissive.setScalar(1)}
      if(m.name==='Display'){m.emissiveMap=m.map;m.emissive.setRGB(1,.89,.76);m.emissiveIntensity=night?.29:0}
    }
    reflectionDirty=true;redraw()
@@ -415,9 +489,11 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  controls.minZoom=.45;controls.maxZoom=12;controls.zoomToCursor=true
  controls.zoomSpeed=1.16;controls.rotateSpeed=.72;controls.panSpeed=.95
  controls.screenSpacePanning=true
- controls.addEventListener('change',redraw)
+ controls.addEventListener('change',()=>{if(pristine)redraw();else requestMotion()})
  controls.addEventListener('start',()=>{pristine=false;hideHelp()})
- let refinement=0,passIndex=0,stable=false
+ let refinement=0,passIndex=0,stable=false,pendingMotion=false
+ // The very first drag after idle should not pay for a still exposure.
+ function requestMotion(){pendingMotion=true;redraw()}
  function redraw(){
    if(refinement){cancelAnimationFrame(refinement);refinement=0}
    stable=false
@@ -444,14 +520,14 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    d.c=Math.cos(g.rotation.y);d.s=Math.sin(g.rotation.y)
    d.automatic=!d.manual&&g.name!=='Entry'&&!g.name.startsWith('Fit')
    d.radius=Math.hypot(Math.max(-d.box.min.x,d.box.max.x)+.095,Math.max(-d.box.min.z,d.box.max.z)+.095)
-   gl.shadowMap.needsUpdate=true
+   if(d.lastPose!==t){reflectionDirty=sunDirty=true;d.lastPose=t}
  }
  let settle,activeUntil=0
  function frame(now){
    dirty=false
    const recent=prev>0&&now-prev<105
    const dt=Math.min(.06,Math.max(.008,(now-prev)/1000));prev=now
-   if(casements.step(dt,reduce)){gl.shadowMap.needsUpdate=true;redraw()}
+   if(casements.step(dt,reduce)){reflectionDirty=sunDirty=true;redraw()}
    for(const d of actions)if(d.u!==d.to){
      d.u=reduce?d.to:clamp(d.u+Math.sign(d.to-d.u)*dt*(d.folds?1.22:2.6),0,1);if(d.folds)fold(d,d.u*d.u*(3-2*d.u));else updateDoor(d)
      if(d.u!==d.to)redraw()
@@ -468,17 +544,24 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      view()
    }
    doorPrompt.update(now,walk&&list.hidden&&!lamps.opened)
-   if(dirty||recent){
-     activeUntil=now+135
-     clearTimeout(settle);settle=setTimeout(redraw,170)
+   if(dirty||recent||pendingMotion){
+     pendingMotion=false
+     activeUntil=now+110
+     clearTimeout(settle);settle=setTimeout(redraw,130)
    }
    const moving=now<activeUntil
    camera.updateMatrixWorld()
    compass(camera)
    garden.update(camera,walk,flat,night)
+   // A night walk has no receivers for the sun. Defer its expensive
+   // shadow pass until daylight or the floor shadow in the overview.
+   if(sunDirty&&(!night||!walk||!sun.shadow.map)){
+     gl.shadowMap.needsUpdate=true
+     sunDirty=false
+   }
    reflect(camera,walk,moving,night,reflectionDirty)
    reflectionDirty=false
-   if(walk)garden.focus(gl,camera,night)
+   if(walk)garden.focus(gl,camera,night,moving)
    passIndex=0
    draw(scene,camera,moving,passIndex)
    if(!moving&&!dirty)finish()
@@ -520,7 +603,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const distance=Math.hypot(x-p.x,z-p.z)
    p.set(x,heightAt(x,z),z)
    const space=lamps.locate(x,z,room)
-   if(space!==room){room=space;roomLabel()}
+   const left=space===closet&&x<2.58
+   if(space!==room||left!==leftBay){room=space;leftBay=left;roomLabel()}
    return distance
  }
  function walkTo(x,z,retries=1){
@@ -650,10 +734,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    }
  })
  document.addEventListener('mousemove',e=>{
-   if(!walk||!locked())return
+   if(!walk||!locked()||(!e.movementX&&!e.movementY))return
    yaw+=e.movementX*.00235
    pitch=clamp(pitch-e.movementY*.00235,-1.47,1.47)
-   redraw()
+   requestMotion()
  })
  // Relative device look. The optical axis in world coordinates is independent
  // of roll. Accumulate deltas so a manual pan never snaps back to the sensor.
@@ -675,7 +759,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    anchor.h+=dh*a;anchor.v+=dv*a
    if(Math.abs(v)<1.49)yaw+=dh*a
    pitch=clamp(pitch+dv*a,-1.47,1.47)
-   redraw()
+   requestMotion()
  }
  function unwatch(){
    calibrate()
@@ -708,9 +792,9 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    }
  })
  function roomLabel(){
-   $('#label').textContent=walk?roomName(room):t('walk')
+   $('#label').textContent=walk?entryName(room,leftBay):t('walk')
    $('#enter').title=t(walk?'resetRoom':'enter')
-   $('#enter').setAttribute('aria-label',walk?t('resetHere',roomName(room)):t('enter'))
+   $('#enter').setAttribute('aria-label',walk?t('resetHere',entryName(room,leftBay)):t('enter'))
  }
  function mode(active,isFlat=false){
    lamps.close()
@@ -723,19 +807,19 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    controls.object=flat?ortho:orbit
    backing.visible=roof.visible=upper.visible=walk;floorShadow.visible=!walk
    refreshLight()
-   gl.shadowMap.needsUpdate=true
    for(const d of gates){
      if(d.manual)continue
      const fit=d.g.name.startsWith('Fit')
-     d.to=d.u=+(fit ? walk&&room===14&&['Fit11','Fit12'].includes(d.g.name) : d.g.name!=='Entry' && (walk||flat));updateDoor(d)
+     d.to=d.u=+(fit ? walk&&room===closet&&(leftBay?['Fit09','Fit10']:['Fit11','Fit12']).includes(d.g.name) : d.g.name!=='Entry' && (walk||flat));updateDoor(d)
    }
    for(const [id,b] of [['#all',!walk&&!flat],['#plan',flat],['#enter',walk]])$(id).setAttribute('aria-pressed',String(b))
    roomLabel()
    menu(false);hideHelp();shape()
  }
- function enter(i,guide=false){
-   room=i;const [name,x,z,a]=rooms[i]
-   eye.position.set(x,heightAt(x,z),z);yaw=a;pitch=rooms[i][4]??-.103;view()
+ function enter(i,guide=false,left=false){
+   room=i;leftBay=room===closet&&left
+   const [,x,z,a,tilt]=leftBay?[null,1.88,3.56,-Math.PI/2,-.22]:rooms[i]
+   eye.position.set(x,heightAt(x,z),z);yaw=a;pitch=tilt??-.103;view()
    mode(true)
    if(touch){if(guide)tip('swipe');orient()}
    else grab()
@@ -743,17 +827,17 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  function menu(show){
    doorPrompt.clear()
    hideHelp();calibrate();if(show){lamps.close();release()}else if(walk)redraw();list.hidden=!show;chooser.setAttribute('aria-expanded',String(show))
-   Array.from(list.children).forEach((b,i)=>b.setAttribute('aria-current',String(walk&&room===i)))
+   Array.from(list.children).forEach((b,i)=>b.setAttribute('aria-current',String(walk&&entryIndex()===i)))
  }
  function hideHelp(){clearTimeout(helpTimer);help.classList.remove('show')}
  function tip(key){hideHelp();help.dataset.text=key;help.textContent=t(key);help.classList.add('show');helpTimer=setTimeout(hideHelp,3900)}
- rooms.forEach(([name],i)=>{
-    const b=document.createElement('button');b.textContent=roomName(i);b.onclick=()=>{enter(i,!walk);canvas.focus({preventScroll:true})};list.append(b)
+ entries.forEach(({i,left})=>{
+    const b=document.createElement('button');b.textContent=entryName(i,left);b.onclick=()=>{enter(i,!walk,left);canvas.focus({preventScroll:true})};list.append(b)
  })
- chooser.onclick=e=>{menu(list.hidden);if(!list.hidden&&e.detail===0)list.children[room].focus()}
+ chooser.onclick=e=>{menu(list.hidden);if(!list.hidden&&e.detail===0)list.children[entryIndex()].focus()}
  $('#all').onclick=()=>mode(false)
  $('#plan').onclick=()=>mode(false,true)
- $('#enter').onclick=()=>enter(room,!walk)
+ $('#enter').onclick=()=>enter(room,!walk,leftBay)
  document.addEventListener('pointerdown',e=>{if(!list.hidden&&!e.target.closest('aside'))menu(false)})
  function point(e){return new T.Vector2(e.clientX/canvas.clientWidth*2-1,1-e.clientY/canvas.clientHeight*2)}
  function pick(e){
@@ -776,7 +860,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  })
  onChange(()=>{
    roomLabel()
-   Array.from(list.children).forEach((el,i)=>{el.textContent=roomName(i)})
+   Array.from(list.children).forEach((el,i)=>{el.textContent=entryName(entries[i].i,entries[i].left)})
    doorPrompt.relabel()
  })
  function tap(e){
@@ -791,7 +875,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      if(lastTap&&t-lastTap.t<420&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<32){
        let n=0,best=Infinity
        rooms.forEach(([name,x,z],i)=>{let dst=Math.hypot(x-p.x,z-p.z);if(dst<best){best=dst;n=i}})
-       enter(n,true);lastTap=null
+       enter(n,true,n===closet&&p.x<2.58);lastTap=null
      }else lastTap={t,x:e.clientX,y:e.clientY}
    }else if(hit.point.y<.12){
      walkTo(hit.point.x,hit.point.z)
@@ -823,7 +907,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      const speed=2*Math.tan(eye.fov*PI/360)/canvas.clientHeight
      yaw-=dx*speed;pitch=clamp(pitch+dy*speed,-1.47,1.47)
    }
-   redraw()
+   requestMotion()
  })
  canvas.addEventListener('pointerup',e=>{
    const p=pointers.get(e.pointerId);pointers.delete(e.pointerId)
@@ -835,7 +919,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  canvas.addEventListener('wheel',e=>{
    if(!walk||lamps.opened)return
    e.preventDefault();hideHelp()
-   const step=clamp(-e.deltaY*.0026,-.16,.16);go(step*Math.cos(yaw),step*Math.sin(yaw));redraw()
+   const step=clamp(-e.deltaY*.0026,-.16,.16);go(step*Math.cos(yaw),step*Math.sin(yaw));requestMotion()
  },{passive:false})
  window.addEventListener('keydown',e=>{
    if(e.metaKey||e.ctrlKey||e.altKey)return
@@ -854,7 +938,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    }else if(e.code==='Home')mode(false)
    else if(e.code==='Digit1')mode(false)
    else if(e.code==='Digit2')mode(false,true)
-   else if(e.code==='Digit3')enter(room,!walk)
+   else if(e.code==='Digit3')enter(room,!walk,leftBay)
    else if(walk&&list.hidden&&e.code==='KeyF'&&!e.repeat&&!e.isComposing){
      if(doorPrompt.trigger())e.preventDefault()
    }

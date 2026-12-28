@@ -22,8 +22,13 @@ for(const compact of [true,false]){
   const garden=makeGarden(scene,trees,compact)
   garden.update(camera,false,true,false)
   assert.equal(garden.grove.visible,false)
+  assert.equal(garden.woods.visible,false)
+  const far=new T.Box3().setFromObject(garden.woods)
+  assert(far.max.x>27&&far.min.z< -27)
+  assert(garden.woods.children.every(m=>m.geometry.boundingBox.min.x>12||m.geometry.boundingBox.max.z< -12))
   garden.update(camera,true,false,false)
   assert(garden.grove.visible&&garden.grove.children.every(tree=>tree.visible))
+  assert(garden.woods.visible)
   const sides=new Set()
   for(const [i,m] of garden.grove.children.entries()){
     const [x,z,top,r]=garden.planting[i]
@@ -45,6 +50,49 @@ for(const compact of [true,false]){
   }
   garden.update(camera,true,false,true)
   assert.equal(garden.grove.children[0].material.uniforms.dusk.value,1)
+  // Check reuse against projection through the actual padded camera. Each
+  // invalidation should take exactly one fresh exposure at the correct lens.
+  const view=new T.PerspectiveCamera(64,1.6,.025,80)
+  const plate=scene.children.findLast(m=>m.material?.uniforms?.warp)
+  const warp=plate.material.uniforms.warp.value
+  let width=1250,exposures=0,capture,active=null
+  const gl={
+    extensions:{has:()=>true},getDrawingBufferSize:v=>v.set(width,800),
+    getRenderTarget:()=>active,setRenderTarget:t=>{active=t},
+    render(_,c){exposures++;capture=c.clone()}
+  }
+  function frame(turn,moving,expected,night=false){
+    view.rotation.y+=turn
+    view.updateMatrixWorld()
+    garden.update(view,true,false,night)
+    garden.focus(gl,view,night,moving)
+    assert.equal(active,null)
+    assert.equal(exposures,expected)
+    assert(plate.visible&&!garden.grove.visible)
+  }
+  frame(0,false,1)
+  frame(0,false,1)
+  frame(.01,true,2)
+  assert(capture.projectionMatrix.elements[0]<view.projectionMatrix.elements[0])
+  frame(.01,true,2)
+  for(const x of [-1,0,1])for(const y of [-1,0,1]){
+    const p=new T.Vector4(x,y,0,1)
+    const q=p.clone().applyMatrix4(view.projectionMatrixInverse).applyMatrix4(view.matrixWorld)
+      .applyMatrix4(capture.matrixWorldInverse).applyMatrix4(capture.projectionMatrix)
+    assert(p.applyMatrix4(warp).sub(q).length()<1e-10)
+  }
+  frame(.8,true,3)
+  frame(.01,false,4)
+  assert(warp.equals(new T.Matrix4()))
+  frame(0,false,4)
+  view.position.z+=.05
+  frame(0,true,5)
+  width+=10
+  frame(0,true,6)
+  frame(0,true,7,true)
+  view.fov=58;view.updateProjectionMatrix()
+  frame(0,true,8,true)
+  frame(0,false,8,true)
 }
 const model=new T.Group()
 for(const id of ['01','02']){
