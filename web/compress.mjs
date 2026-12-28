@@ -1,3 +1,4 @@
+import {gzipSync} from 'node:zlib'
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
 import { meshopt } from '@gltf-transform/functions'
@@ -14,3 +15,4 @@ const back=await io.readBinary(buf)
 console.log('after',top(back))
 console.log('compressed',buf.length)
 fs.writeFileSync('house.glb',buf)
+fs.writeFileSync('house.glb.gz',gzipSync(buf,{level:9}))

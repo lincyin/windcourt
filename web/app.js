@@ -6,6 +6,7 @@ import {makeCompass} from './compass.js'
 import {makeGarden} from './garden.js'
 import {localize} from './language.js'
 import {lightingPanel} from './switches.js'
+import {lampCircuit} from './lamps.js'
 import {makeMirrors} from './mirrors.js'
 import {motionBudget} from './sampling.js'
 import {ambient} from './light.js'
@@ -177,6 +178,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  // the key light. Switching modes doesn't recompile shaders, move doors or reset the eye.
  const lamps=lightingPanel({rooms,lighting,zones,t,onChange,roomName,
    lightName:raw=>translated(en.lights,raw),
+   targetsLamp:e=>lampCircuit(pick(e,true),lighting,lenses)!=null,
    location:()=>({walk,room,x:eye.position.x,z:eye.position.z}),
    openPanel:()=>{menu(false);release();hideHelp();doorPrompt.clear();lastTap=null},
    redraw:()=>refreshLight()
@@ -353,10 +355,13 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
           vec2 q=vec2(abs(blade.x-.5)*2.,blade.y);
           vec2 pix=fwidth(blade);
           float mid=(1.-smoothstep(.008,.048+pix.x,q.x))*(1.-smoothstep(.01,.12,pix.x));
-          float a=blade.y*10.-q.x*(1.18+.47*q.x);
-          float veins=pow(max(cos(6.28318*a),0.),6.)*(1.-smoothstep(.12,.43,fwidth(a)));
-          float chlorophyll=(.92+.115*blade.y+.074*q.x+.11*veins+.24*mid);
-          diffuseColor.rgb*=mix(vec3(1.),chlorophyll*vec3(1.+.12*mid,1.,.96),step(0.,blade.x));
+          // Curved secondary veins and a slightly paler rolled margin.
+          // The derivative fades fine detail as each blade recedes.
+          float a=blade.y*9.7-q.x*(1.12+.38*q.x)+.08*sin(15.*blade.y)+.16*blade.x;
+          float edge=smoothstep(.85,1.,q.x)*(1.-smoothstep(.04,.19,pix.x));
+          float veins=pow(max(cos(6.28318*a),0.),8.)*(1.-smoothstep(.11,.43,fwidth(a)));
+          float tissue=.83+.18*blade.y+.10*q.x+.16*veins+.28*mid;
+          diffuseColor.rgb*=mix(vec3(1.),tissue*vec3(1.+.14*mid+.10*edge,1.+.044*edge,.97-.06*mid),step(0.,blade.x));
        `).replace('#include <opaque_fragment>',`
           // A thin, backlit leaf also receives the sky on its reverse face.
           float fres=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
@@ -934,14 +939,20 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  $('#enter').onclick=()=>enter(room,!walk,leftBay)
  document.addEventListener('pointerdown',e=>{if(!list.hidden&&!e.target.closest('aside'))menu(false)})
  function point(e){return new T.Vector2(e.clientX/canvas.clientWidth*2-1,1-e.clientY/canvas.clientHeight*2)}
- function pick(e){
+ function pick(e,includeSmoke=false){
    ray.setFromCamera(point(e),camera)
    const hits=[]
    model.traverseVisible(o=>{
-     if(o.isMesh&&o.layers.test(ray.layers)&&(casements.has(o)||meshToGate.has(o)||o.material.opacity>.25))o.raycast(ray,hits)
+     if(o.isMesh&&o.layers.test(ray.layers)&&(casements.has(o)||meshToGate.has(o)||o.material.opacity>.25||(includeSmoke&&o.material.name==='Smoke')))o.raycast(ray,hits)
    })
    let nearest
-   for(const hit of hits)if(!nearest||hit.distance<nearest.distance)nearest=hit
+   for(const hit of hits){
+     if(nearest&&hit.distance>=nearest.distance)continue
+     // The reading lamp has a translucent outer shade. Keep other tinted
+     // glass click-through as before.
+     if(hit.object.material.name==='Smoke'&&lampCircuit(hit,lighting,lenses)==null)continue
+     nearest=hit
+   }
    return nearest
  }
  let lastTap=null
@@ -960,10 +971,16 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    doorPrompt.relabel()
  })
  function tap(e){
-   const t=performance.now(),hit=pick(e)
+   const t=performance.now(),hit=pick(e,true)
    if(casements.toggle(hit?.object)){lastTap=null;destination=null;hideHelp();redraw();return}
    const d=meshToGate.get(hit?.object)
    if(d){activate(d);return}
+   const circuit=lampCircuit(hit,lighting,lenses)
+   if(circuit!=null){
+     lastTap=null;destination=null;hideHelp()
+     lamps.toggleLight(circuit)
+     return
+   }
    if(walk&&resumeLook&&e.pointerType==='mouse'){grab();return}
    if(!hit)return
    if(!walk){

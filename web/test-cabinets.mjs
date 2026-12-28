@@ -1,9 +1,9 @@
+import {readHouse} from './scene.mjs'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import {BoxGeometry,Group,Mesh,MeshStandardMaterial} from 'three'
 import {createCabinets} from './cabinets.js'
 
-const glb=fs.readFileSync(new URL('house.glb',import.meta.url))
+const glb=readHouse()
 const {nodes}=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)))
 const model=new Group(),material=new MeshStandardMaterial(),gates=[]
 for(const n of nodes){

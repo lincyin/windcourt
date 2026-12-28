@@ -1,3 +1,4 @@
+import {readHouse} from './scene.mjs'
 import {createNav} from './nav.js'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
@@ -16,8 +17,9 @@ for(let j=0;j<nav.h;j++)for(let i=0;i<nav.w;i++){
 }
 // The planter by the window leaves a direct route past the dining table.
 assert(walk.clear(3.71,-.91,3.71,.93),'Dining window bypass')
-// Probe the foyer boundary beyond the coat stand, and keep both sides passable.
-assert(!walk.can(.53,-3.335),'Coat stand footprint')
+// The coat stand moved from the entry route to the TV wall.
+assert(walk.can(.53,-3.335),'Former coat stand location is clear')
+assert(!walk.can(1.298,-4.588),'Coat stand at the TV wall')
 assert(walk.clear(.66,-2.90,.74,-2.90),'Foyer to living room')
 assert(walk.clear(1.3,-3.55,1.3,-2.85),'Living side of screen')
 assert(walk.clear(-.33,-3.45,-.33,-2.95),'Island side of screen')
@@ -33,7 +35,7 @@ import {ALL_EXTENSIONS} from '@gltf-transform/extensions'
 import {MeshoptDecoder} from 'meshoptimizer'
 await MeshoptDecoder.ready
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder})
-const root=(await io.read('house.glb')).getRoot()
+const root=(await io.readBinary(readHouse())).getRoot()
 const {rooms:lamps,day,coves,aliases,temperature}=read('lighting')
 assert.equal(temperature.default,3500)
 assert.equal(temperature.kitchen,4000)
@@ -95,3 +97,34 @@ assert.deepEqual(affected,wanted)
 for(let i=0;i<roof.spots.length;i++)assert(diffusers.has(i))
 for(let i of coves)assert(diffusers.has(i))
 console.log(vertices,'vertices,',wanted.size,'circuits,',roof.spots.length,'recessed spots,',coves.length,'coves')
+
+// Pick visible diffuser triangles by their channel, independently of whether
+// they are currently glowing. Reflected light on furniture is not a switch.
+import {lampCircuit} from './lamps.js'
+import {Uint8BufferAttribute} from 'three'
+const config=read('lighting')
+const select=(name,x,y,z,code=59)=>{
+  const _circuit=new Uint8BufferAttribute([81,0,0,0,code,0,0,0],4,true)
+  const object={material:{name},geometry:{attributes:{_circuit}}}
+  return lampCircuit({object,point:{x,y,z},face:{a:1}},config,roof.spots)
+}
+for(const id of diffusers){
+  assert(wanted.has(id))
+  assert.equal(select('Light',0,0,0,id),id)
+}
+for(const [id,x,z,a,b] of config.lampBodies){
+  assert(diffusers.has(id),'No wired diffuser for lamp '+id)
+  assert.equal(select('Matte',x,(a+b)/2,z),id)
+}
+assert.equal(select('Chrome',-2.515,2.191,3.88),122)
+assert.equal(select('Smoke',5.535,1.357,-3.986),116)
+assert.equal(select('Oak',5.647,.92,-4.126),116)
+assert.equal(select('Satin',1.77,.3,5.815),undefined)
+assert.equal(select('Smoke',1.6,1.22,1.41),undefined)
+assert.equal(select('Floor',-3.13,0,1.84),undefined)
+assert.equal(lampCircuit(null,config,roof.spots),undefined)
+for(const [i,[x,y,z]] of roof.spots.entries()){
+  assert.equal(select('Downlight',x,y,z,i),i)
+  assert.equal(select('Matte',x+.018,y,z),i)
+  assert.equal(select('Matte',x+.095,y,z),undefined)
+}

@@ -1,3 +1,4 @@
+import {readHouse} from './scene.mjs'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -24,7 +25,7 @@ const data=JSON.parse(bytes.subarray(4,end))
 const fields=['rooms','nav','lighting','zones','en','site']
 assert.deepEqual(Object.keys(data),fields)
 for(const name of fields)assert.deepEqual(data[name],JSON.parse(fs.readFileSync(name+'.json')))
-assert(bytes.subarray(end).equals(fs.readFileSync('house.glb')))
+assert(bytes.subarray(end).equals(readHouse()))
 assert(!bytes.includes('.blend'))
 assert(!/\.blend\b/.test(html))
 for(const content of [bytes,Buffer.from(html)]){

@@ -1,10 +1,11 @@
+import {readHouse} from './scene.mjs'
 import {NodeIO} from '@gltf-transform/core'
 import {ALL_EXTENSIONS} from '@gltf-transform/extensions'
 import {MeshoptDecoder} from 'meshoptimizer'
 import assert from 'node:assert/strict'
 await MeshoptDecoder.ready
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder})
-const doc=await io.read(process.argv[2]||'house.glb')
+const doc=process.argv[2]?await io.read(process.argv[2]):await io.readBinary(readHouse())
 const pods=[1.76,3.46].map(center=>({center,vertices:[],keys:0,parts:0}))
 for(const node of doc.getRoot().listNodes()){
  const mesh=node.getMesh()

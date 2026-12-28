@@ -1,3 +1,4 @@
+import {readHouse} from './scene.mjs'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {preferredLanguage} from './language.js'
@@ -16,7 +17,7 @@ const read=file=>fs.readFileSync(new URL(file,import.meta.url))
 const en=JSON.parse(read('en.json'))
 const rooms=JSON.parse(read('rooms.json')).map(([label])=>label)
 const lights=JSON.parse(read('lighting.json')).rooms.map(group=>group.map(([,label])=>label))
-const glb=read('house.glb')
+const glb=readHouse()
 const doors=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12))).nodes
   .filter(n=>n.extras?.openAngle||n.extras?.slide).map(n=>n.extras.label)
 

@@ -1,3 +1,4 @@
+import {readHouse} from './scene.mjs'
 import fs from 'node:fs'
 import {build} from 'esbuild'
 import {createHash} from 'node:crypto'
@@ -10,7 +11,7 @@ fs.mkdirSync(dst,{recursive:true})
 const rooms=JSON.parse(fs.readFileSync('rooms.json')),nav=fs.existsSync('nav.json')?JSON.parse(fs.readFileSync('nav.json')):null
 const lighting=JSON.parse(fs.readFileSync('lighting.json')),zones=JSON.parse(fs.readFileSync('zones.json'))
 const en=JSON.parse(fs.readFileSync('en.json'))
-const cfg=Buffer.from(JSON.stringify({rooms,nav,lighting,zones,en,site:JSON.parse(fs.readFileSync('site.json'))})),glb=fs.readFileSync('house.glb')
+const cfg=Buffer.from(JSON.stringify({rooms,nav,lighting,zones,en,site:JSON.parse(fs.readFileSync('site.json'))})),glb=readHouse()
 const header=Buffer.alloc(4); header.writeUInt32LE(cfg.length)
 const packet=Buffer.concat([header,cfg,glb])
 if(site && !nav)throw new Error('Missing navigation data')

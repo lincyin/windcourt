@@ -9,3 +9,4 @@ export/home.glb
 export/*.tmp.npy
 export/radiance.glb
 export/fixtures.json
+web/house.glb

@@ -1,5 +1,5 @@
 // Only the binary scene contains the zone boundaries, lamp names and wiring.
-export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightName,location,openPanel,redraw}){
+export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightName,location,openPanel,targetsLamp,redraw}){
  const get=id=>document.getElementById(id)
  const panel=get('panel'),button=get('lights'),label=get('zone'),pick=get('pick-zone'),on=get('group-on'),off=get('group-toggle'),body=get('switch-list')
  const values=new Float32Array(128), key='lighting.circuits.1.'
@@ -35,6 +35,13 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
    }else patches[mode][id]=1-values[id]
    try{localStorage.setItem(key+mode,patches[mode].join(''))}catch{}
    redraw()
+ }
+ // A direct click uses the same preset, persistence and redraw as the panel.
+ function toggleLight(id){
+   const index=lighting.rooms.findIndex(row=>row.some(([k])=>id===k))
+   if(index<0)return
+   if(panel.hidden)space=index
+   change(id)
  }
  function sync(night){
    mode=+night; values.set(patches[mode])
@@ -76,7 +83,7 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
  rooms.forEach((_,i)=>pick.add(new Option(roomName(i),i)))
  onChange(()=>{
    rooms.forEach((_,i)=>{pick.options[i].text=roomName(i)})
-   if(!body.childElementCount)return
+   if(panel.hidden||!body.childElementCount)return
    label.textContent=roomName(space)
    // Keep focus, scroll position and switch states while relabeling.
    lighting.rooms[space].forEach(([,name],i)=>{
@@ -90,11 +97,14 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
  off.onclick=()=>change(null,0)
  document.addEventListener('pointerdown',e=>{
    if(panel.hidden||panel.contains(e.target)||button.contains(e.target)||get('night').contains(e.target))return
+   // Keep the active panel in sync if the user switches a visible
+   // light. Let the canvas decide whether the gesture was a tap.
+   if(e.target.tagName==='CANVAS'&&e.button===0&&targetsLamp(e)){e.preventDefault();return}
    close()
    if(e.target.tagName==='CANVAS'){e.stopPropagation();e.preventDefault()}
  },true)
  document.addEventListener('focusin',e=>{
    if(!panel.hidden&&!panel.contains(e.target)&&!button.contains(e.target)&&!get('night').contains(e.target))close()
  })
- return {get opened(){return !panel.hidden},values,close,toggle,sync,locate}
+ return {get opened(){return !panel.hidden},values,close,toggle,toggleLight,sync,locate}
 }
