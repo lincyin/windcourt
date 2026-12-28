@@ -2,11 +2,18 @@
 
 Explore a furnished apartment from above, switch to a floor plan, or walk through the rooms. The viewer runs in a browser and includes 15 starting points.
 
-Revision 22 gives both sinks a shallower, continuous curve from the counter to the drain. In the guest bathroom the shower wall extends 80 mm farther into the room and the opposite wall recedes by 80 mm. The clear opening remains 620 mm. These dimensions are a design preview pending site confirmation.
+Revision 23 follows two workshop photographs for the bathroom basins. Each rounded rectangle rolls into a wider floor with a drain cover in the same finish as the counter. The primary vanity uses warm white travertine with continuous grain. The guest vanity uses white solid surface.
+
+The kitchen faucet follows the [Moen Sleek 7864 profile](https://assets.moen.com/shared/docs/product-specifications/7864sp.pdf). The island uses a single heated drinking water tap inspired by the [COLMO CWHO-RC119](https://www.midea.cn/32/1000000000400693809294.html). Both use polished chrome with local reflections over flush stainless sinks. These product references illustrate the intended appearance.
+
+Both basins retain the shallower profiles introduced in revision 22. In the guest bathroom the shower wall extends 80 mm farther into the room and the opposite wall recedes by 80 mm. The clear opening remains 620 mm. These dimensions are a design preview pending site confirmation.
 
 The viewer retains more detail on leaves, curved fixtures, and upholstery. When the camera stops, the renderer blends three to seven samples to soften thin edges and then stops drawing. A nearby vanity mirror updates as the viewer moves. Turns in place reuse the existing reflection. The small makeup mirror uses a polished silver finish.
 
 ## Controls
+
+- **Room lights** — Select the bulb or press L. Walking across a threshold changes the available lights. In the overhead views, select a room inside the panel without moving the camera. Individual switches and the two room controls update the lamps, nearby surfaces and visible large mirrors. Press Escape to close the panel. Click the scene to resume mouse look.
+- **Presets** — Day starts with accent strips on. Night starts with all fixtures on. Changes to the two settings are stored independently on the device. The 97 controls include 55 individual ceiling spots. Each vertex carries the four strongest local light contributions, so switching lights approximates the baked distribution without extra per-light render passes.
 
 - **Day and night** — Use the sun or moon button, or press N while walking. The viewer restores your last choice on this device. Daylight and fixture lighting are traced separately. Indirect light includes three diffuse bounces. Each balcony shade controls the contribution of its window. The most visible clear exterior pane can reflect the room at night. Static lighting does not recalculate when a door swings.
 - **Obstacles** — Walk at an angle to slide along an edge. When a nearby gap is available, the viewer can skirt a small obstruction. Click or tap a clear spot on the floor to follow a route around larger objects. Movement keys interrupt the route.
@@ -46,6 +53,7 @@ node compress.mjs
 node ../nav/generate15.mjs house.glb
 node ../nav/test15.mjs
 cp ../nav/nav.json .
+node test-lighting.mjs
 npm run build
 npm run offline
 ```

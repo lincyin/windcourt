@@ -21,6 +21,8 @@ def get(i):
  a=doc['accessors'][i];v=doc['bufferViews'][a['bufferView']]
  dt={5126:'<f4',5125:'<u4',5123:'<u2',5121:'u1'}[a['componentType']]
  return np.frombuffer(buf,dtype=dt,count=v['byteLength']//np.dtype(dt).itemsize,offset=v.get('byteOffset',0)).reshape(a['count'],-1)
+import circuits
+circuits.deck_samples(doc,buf,get,log)
 positions=[];normals=[];albedo=[];rings=[];opaque=[];legacy=[];jobs=[];mobile=[];total=0
 moving=set()
 for i in doc['scenes'][0]['nodes']:
@@ -93,7 +95,11 @@ assert len(sky)==11 and len(spots)==55
 # Use the local emitter direction, finite extent, visibility and smooth
 # spotlight profile. The proxy fill lights in the still scenes are excluded.
 data=np.zeros((count,6),'f')
-def emit(a,channel=None):
+sources=circuits.rig(fixtures['N01'])
+config=json.loads((root.parent/'web'/'lighting.json').read_text())
+aliases=config['aliases']
+direct=np.zeros((count,128),'f')
+def emit(a,channel=None,switch=None):
  day=channel is not None
  point=a['type']=='POINT';spot=a['type']=='SPOT'
  ceiling=a['collection']=='96.1'
@@ -139,24 +145,31 @@ def emit(a,channel=None):
   value+=np.minimum(diff,7.5 if day else 4.)
  value/=samples
  if day:data[take,channel]+=value
- else:data[take,3:]+=value[:,None]*V(a['color'])
+ else:
+  data[take,3:]+=value[:,None]*V(a['color'])
+  direct[take,switch]+=value
 raw=root/'emit.tmp.npy'
 if '--reuse' in sys.argv and raw.exists():
  data=np.load(raw);assert data.shape==(count,6)
 else:
  for k,a in enumerate(sky):
   emit(a,1 if k==0 else 2 if k==1 else 0);log('sky',k)
- for k,a in enumerate(fixtures['N01']):
-  if a['name'].startswith(('夜间','薄暮')):continue
-  emit(a)
-  if k%16==0:log('fixture',k)
  np.save(raw,data)
+data[:,3:]=0
+for k,a in sources:
+ emit(a,switch=aliases.get(str(k),k))
+ if k%16==0:log('fixture',k)
+expected={code for room in config['rooms'] for code,_ in room}
+assert expected==set(np.flatnonzero(direct.max(axis=0)>1.e-6)), 'Lamp with no direct contribution'
+log('verified direct channels',len(expected))
 log('direct',np.percentile(data,[25,50,85,98,99.8],axis=0))
 # Three diffuse rebounds use the same form factors. Preserve the two
 # balcony windows separately, including on secondarily illuminated walls.
 idx=index[tris]
 rgb=np.clip(c[tris].mean(1),.05,.81)
 gain=np.hstack((np.tile((rgb@V([.32,.55,.13]))[:,None],(1,3)),rgb))*.872
+components=circuits.transport(h,idx,gain,direct,log)
+del direct
 lo=V([.35,.35,.35,.12,.08,.06])
 energy=data.copy()
 # Pass a small part of the old narrow LED field into the diffuse solution.
@@ -185,6 +198,7 @@ def smooth(field,steps=2):
    acc=np.bincount(A,w*col[B],minlength=len(col))+np.bincount(B,w*col[A],minlength=len(col))
    col[:]=(col*2.8+acc)/(weights+2.8)
 smooth(field,3)
+components=circuits.blend(components,index,A,B,w)
 # Blur the low frequency irradiance across thin triangle fans and batches
 # of each coplanar sheet, while protecting corners, edges and occluders.
 from scipy.spatial import cKDTree
@@ -247,12 +261,20 @@ for material,box in [('Corian',(-4.0,-2.34,.68,.842,-.336,.146)),
  fit=design@np.linalg.lstsq(design,vals,rcond=1.e-6)[0]
  fit=np.clip(fit,0,vals.max(0))
  field[ids]=fit[:,:6];lamp[ids]=fit[:,6]
+ # Apply the deck's continuous approximation to each local light too,
+ # so switching one source cannot reveal diagonal interpolation seams.
+ samples=index[ids]
+ basis=components[samples]
+ response=design@np.linalg.lstsq(design,basis,rcond=1.e-6)[0]
+ components[samples]=np.clip(response,0,basis.max(0))
  for sl,att,take in indices:
   col=get(att['COLOR_0'])
   col[take,:3]=np.rint(peak*255*.969)
   del col
  log('continuous deck',material,len(ids),peak)
 log('spatial filter')
+switch,share=circuits.encode(components,p,jobs,index,sources,aliases,log)
+del components
 for attr,mid,g,sl in jobs:
  if mid=='Floor' or g in ['Shell','Roof'] and mid=='Matte' and sl.stop-sl.start>3900:
   y=field[sl];log(mid,g,len(y),np.round(np.percentile(y[:,:3].sum(1),[20,50,75,95]),3),np.round(np.percentile(y[:,3],[20,50,75,95]),3))
@@ -274,6 +296,10 @@ import base64
 stations=json.loads((root.parent/'web'/'rooms.json').read_text())
 probes=V([[x,1.36,z] for _,x,z,*_ in stations])
 tree=cKDTree(probes[:,[0,2]])
+# Sample the kitchen by the outlet rather than at the nearest doorway.
+# Keep both faces of each polished spout on the same local reflection.
+taps=[[-4.23,1.09,-.80],[-.84,1.155,-1.625]]
+probes=np.vstack((probes,V(taps)))
 width=192
 height=width//2
 az=((np.arange(width,dtype=F)+.5)/width-.5)*2*np.pi
@@ -311,11 +337,26 @@ for node in doc['nodes']:
 metal={'Alloy','Chrome','Polished','Brushed','Stainless','Aluminium','BlackGlass','ApplianceGlass','Mirror'}
 for a,mid,g,sl in jobs:
  if mid in metal:
-  out[sl,7]=tree.query(p[sl][:,[0,2]])[1]
+  nearest=tree.query(p[sl][:,[0,2]])[1]
+  # The nearest station can change midway across a stainless sheet.
+  # One reflection per sink prevents triangle-shaped jumps in its polish.
+  if mid=='Stainless':
+   nearest=np.where(p[sl,0]<-2.,5,4)
+  if mid=='Polished':
+   near_bath=np.all(np.abs(p[sl]-V([-2.67,.99,-.22]))<V([.25,.2,.17]),axis=1)
+   nearest[near_bath]=7
+   for ix,center in enumerate(taps):
+    use=np.all(np.abs(p[sl]-V(center))<V([.42,.30,.37]),axis=1)
+    if use.any():
+     nearest[use]=len(stations)+ix
+     log('kitchen spout',ix,use.sum())
+  out[sl,7]=nearest
 log('reflections',len(probes))
 for a,mid,g,sl in jobs:
  a['_SKY']=add(out[sl,:4].copy())
  a['_FLUX']=add(out[sl,4:].copy())
+ a['_CIRCUIT']=add(switch[sl].copy())
+ a['_SHARE']=add(share[sl].copy())
  del a['_LAMP']
 doc['buffers'][0]['byteLength']=len(buf)
 js=json.dumps(doc,separators=(',',':'),allow_nan=False).encode()

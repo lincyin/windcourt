@@ -20,7 +20,7 @@ body.ready canvas{opacity:1}
 #state:empty:after{content:'';background:#868479;display:block;width:52%;height:100%;animation:travel 1s ease-in-out infinite alternate}
 @keyframes travel{from{transform:translateX(-30%)}to{transform:translateX(120%)}}
 aside{position:absolute;bottom:var(--base);display:flex;flex-direction:column;align-items:center;max-width:100%}
-nav,#rooms{padding:4px;border:1px solid #ffffffbf;background:#fffffff2;box-shadow:0 2px 6px #29210c09,0 8px 28px #26190312,0 0 0 1px #18150509}
+nav,#rooms,#panel{padding:4px;border:1px solid #ffffffbf;background:#fffffff2;box-shadow:0 2px 6px #29210c09,0 8px 28px #26190312,0 0 0 1px #18150509}
 nav{display:flex;align-items:center;gap:2px;border-radius:28px}
 button{font:inherit;font-size:13px;font-weight:500;border:0;color:inherit;background:none;min-width:44px;height:44px;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:24px;cursor:pointer;transition:background .14s ease,color .14s ease;touch-action:manipulation}
 button:focus-visible{outline:2px solid #6d806b;outline-offset:1px}
@@ -30,14 +30,14 @@ button svg{height:21px;width:21px;stroke:currentColor;stroke-width:1.6;fill:none
 #night{position:relative;margin-left:7px}
 #night::before{content:"";position:absolute;left:-5px;width:1px;height:18px;background:var(--line)}
 #night[aria-pressed=false] .moon,#night[aria-pressed=true] .sun{display:none}
-@media(max-width:305px){#label{display:none}#enter{padding:0}}
+@media(max-width:348px){#label{display:none}#enter{padding:0}}
 #rooms{position:absolute;bottom:calc(100% + 10px);width:min(291px,90vw);display:grid;grid-template-columns:repeat(3,1fr);border-radius:19px;max-height:calc(100dvh - 115px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;padding:6px}
 #rooms button{border-radius:13px}
 @media(hover:hover) and (pointer:fine){button:hover{background:#eeede9}}
 button:active{background:#e3e1d9}
 button[aria-pressed=true],#rooms [aria-current=true]{background:#32332f;color:#fff}
 body.night{--line:#ffffff30;color:#f5f1e9;background:#191b20}
-body.night :is(nav,#rooms,#help){background:#26272bf5;border-color:#ffffff1a;color:#f5f1e9}
+body.night :is(nav,#rooms,#help,#panel){background:#26272bf5;border-color:#ffffff1a;color:#f5f1e9}
 body.night #state{color:#f5f1e9}
 body.night button:focus-visible{outline-color:#efca91}
 @media(hover:hover) and (pointer:fine){body.night button:hover{background:#ffffff1c}}
@@ -60,20 +60,56 @@ body.looking #help{bottom:8px}
 @media(pointer:coarse){#doorAction kbd{display:none}}
 #doorAction:active{background:#101110}
 body.looking #doorAction{pointer-events:none}
+#panel{position:absolute;bottom:calc(100% + 10px);width:min(280px,92vw);max-height:min(425px,calc(100dvh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));padding:0 6px 6px;display:flex;flex-direction:column;border-radius:20px;overflow:hidden;background:#fffefaFA;--sub:#73716a}
+#panel header{display:flex;align-items:center;height:52px;flex:none;gap:10px;border-bottom:1px solid var(--line);margin:0 6px 4px;padding-left:6px}
+#panel header label{position:relative;font-size:15px;font-weight:600;line-height:44px}
+#pick-zone{position:absolute;opacity:0;inset:0;width:100%;height:44px;cursor:pointer;font-size:16px}
+#panel label{min-width:44px}
+#panel label svg{display:none}
+#panel #pick-zone:not([hidden])+svg{display:inline-block;vertical-align:middle;margin-left:6px}
+#panel label:focus-within{outline:2px solid currentColor;outline-offset:2px}
+#lit-count{font-size:12px;font-variant-numeric:tabular-nums;color:var(--sub)}
+#panel header button{border-radius:12px}
+#group-on{margin-left:auto}
+#panel header{gap:6px}
+#panel header button:last-child{margin-left:-6px}
+#panel button[aria-disabled=true]{color:var(--sub);cursor:default;background:transparent}
+@media(min-width:940px){#panel{position:fixed;right:max(24px,env(safe-area-inset-right));bottom:var(--base)}}
+@media(max-width:540px){#panel{max-height:min(44dvh,calc(100dvh - 102px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))}}
+#switch-list{overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin}
+#switch-list button{font-size:14px;width:100%;justify-content:space-between;border-radius:12px;font-weight:400;height:46px;padding:0 12px}
+#switch-list i{width:34px;height:20px;background:#84847d;border-radius:14px;padding:3px;transition:background .15s}
+#switch-list i:before{content:'';display:block;width:14px;height:14px;border-radius:100%;background:white;box-shadow:0 1px 3px #0002;transition:transform .15s}
+#switch-list [aria-checked=true] i{background:#96600d}
+#switch-list [aria-checked=true] i:before{transform:translateX(14px)}
+#switch-list button:focus-visible{outline-offset:-2px}
+#lights[aria-expanded=true]{background:#f1eadc;color:#815109}
+body.night #panel{--sub:#c0bdb6;background:#252528f7}
+body.night #lights[aria-expanded=true]{background:#f8cb8024;color:#ffda9f}
+body.night #switch-list i{background:#717174}
+body.night #switch-list [aria-checked=true] i{background:#f7ce8e}
+body.night #switch-list [aria-checked=true] i:before{background:#392d1d}
+@media(max-width:305px){nav{gap:0;padding:1px}#night{margin:0}#night:before{display:none}}
+@media(prefers-reduced-motion:reduce){#switch-list i:before{transition:none}}
 </style></head>
 <body>
-<canvas aria-label="三维模型。拖动旋转，滚轮缩放，双击进入房间。点击门扇开关门，漫游时也可点击提示或按 F 键。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。" tabindex="0"></canvas>
+<canvas aria-label="三维模型。拖动旋转，滚轮缩放，双击进入房间。点击门扇开关门，漫游时也可点击提示或按 F 键。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 L 打开灯光控制，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。" tabindex="0"></canvas>
 <div id="state" role="status" aria-label="加载中"></div>
 <button id="doorAction" type="button" aria-keyshortcuts="F" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h14v17M6 4l8-2v20l-8-1M11 12v1"/></svg><span aria-live="polite"></span><kbd aria-hidden="true">F</kbd></button>
 <aside hidden>
 <div id="help" role="status"></div>
 <div id="rooms" role="group" aria-label="选择房间" hidden></div>
+<section id="panel" role="region" aria-label="灯光控制" hidden>
+<header><label><span id="zone"></span><select id="pick-zone" aria-label="选择灯光区域" hidden></select><svg aria-hidden="true" width="12" height="8" viewBox="0 0 12 8"><path d="M1 1.5 6 6.5 11 1.5" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></label><span id="lit-count"></span><button type="button" id="group-on">全开</button><button type="button" id="group-toggle">全关</button></header>
+<div id="switch-list" role="group" aria-labelledby="zone"></div>
+</section>
 <nav aria-label="视角与灯光">
 <button id="all" aria-label="全屋，重置视角" title="全屋 · 重置视角"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg></button>
 <button id="plan" aria-label="平面俯视" title="平面俯视"><svg viewBox="0 0 24 24"><path d="M3 14V3h18v18h-7m-5 0H3v-3m0-8h7v4m0-4h4m4 0h3"/></svg></button>
 <button id="enter" title="进入室内" aria-label="进入室内"><svg viewBox="0 0 24 24"><circle cx="13.5" cy="4" r="2"/><path d="m5 13 2-4 4-1.4c2-.6 2.5.8 3.5 2.4l1 1.5 4 1.1M11.5 8l-1.3 6 4.2 2.9L16 22m-6-8-1 4-4 3"/></svg><span id="label">漫游</span></button>
 <button id="choose" aria-label="选择房间" aria-controls="rooms" aria-expanded="false" title="选择房间"><svg viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></svg></button>
 <button id="night" type="button" aria-label="夜晚模式" aria-pressed="false" aria-keyshortcuts="N" title="切换到夜晚 · N"><svg aria-hidden="true" viewBox="0 0 24 24"><g class="sun"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g><path class="moon" d="M20.9 14.7A9.2 9.2 0 0 1 9.3 3.1a9.1 9.1 0 1 0 11.6 11.6Z"/></svg></button>
+<button id="lights" aria-label="灯光控制" title="灯光控制 · L" aria-expanded="false" aria-controls="panel" aria-keyshortcuts="L"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 16c0-3-3.4-3.9-3.4-8a6.4 6.4 0 0 1 12.8 0C18.4 12.1 15 13 15 16H9Zm.4 3h5.2M11 22h2"/></svg></button>
 </nav>
 </aside>
 <script>/* viewer */</script>

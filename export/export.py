@@ -112,11 +112,11 @@ for o in sc.objects:
     blade=o.type=='MESH' and 'Leaf' in o.data.uv_layers
     basin='圆弧一体盆' in o.name
     rounded=any(m.type=='SUBSURF' for m in o.modifiers) and '挂衣' not in o.name
-    fitting='TOTO / finish' in o or '台灯' in o.name or '落水器' in o.name
+    fitting='Tap model' in o or mid=='mirror-chrome' or '同色弹跳盖' in o.name or 'TOTO / finish' in o or '台灯' in o.name or '落水器' in o.name
     soft=any(s in o.name for s in ('猫窝','软凳','边桌 · 亚光','泡棉','调节立柱','琴凳','花器','玻璃花筒','灯罩'))
     if o.type=='CURVE' and (mid in ('stem','leaf3','bark') or '花器 · ' in o.name):
         continue
-    if o.type=='CURVE' and ('水管' in o.name or mid in ('mirror-chrome','nickel08') or '存水弯' in o.name):
+    if o.type=='CURVE' and ('Tap model' in o or '水管' in o.name or mid in ('mirror-chrome','nickel08') or '存水弯' in o.name):
         o.data.bevel_resolution=max(4,o.data.bevel_resolution)
         continue
     if o.type=='CURVE':

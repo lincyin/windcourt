@@ -1,3 +1,4 @@
+import {lightingPanel} from './switches.js'
 import {makeMirrors} from './mirrors.js'
 import {ambient} from './light.js'
 import * as T from 'three'
@@ -48,7 +49,7 @@ async function open(){
  viewer(scene,cfg)
 }
 open().catch(e=>{if(DEBUG)console.error(e);state.hidden=false;state.textContent=typeof e==='string'?e:'无法加载模型，请用新版浏览器刷新重试。';state.removeAttribute('aria-label')})
-function viewer(model,{rooms,nav}){
+function viewer(model,{rooms,nav,lighting,zones}){
  const grid=createNav(nav), scene=new T.Scene(),gl=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
  const draw=ambient(gl,touch);const light=new T.HemisphereLight(0xfffaff,0xffe3c5,1.15),sun=new T.DirectionalLight(0xfff1da,1.95)
  sun.position.set(3.5,13,-2.5)
@@ -129,6 +130,12 @@ function viewer(model,{rooms,nav}){
  })
  // Read the local irradiance baked from the actual fixtures, independent of
  // the key light. Switching modes doesn't recompile shaders, move doors or reset the eye.
+ const lamps=lightingPanel({rooms,lighting,zones,
+   location:()=>({walk,room,x:eye.position.x,z:eye.position.z}),
+   openPanel:()=>{menu(false);release();hideHelp();doorPrompt.clear();lastTap=null},
+   redraw:()=>refreshLight()
+ })
+ const circuits={value:lamps.values}
  const evening={value:0},lit=new Set()
  const shadesOpen={value:new T.Vector2()}
  const interior={value:0}
@@ -148,7 +155,7 @@ function viewer(model,{rooms,nav}){
    if(!o.isMesh||!o.material.isMeshStandardMaterial||lit.has(o.material))return
    const m=o.material
    lit.add(m)
-   if(!o.geometry.getAttribute('_sky')||!o.geometry.getAttribute('_flux'))throw new Error("Missing irradiance")
+   if(!o.geometry.getAttribute('_circuit')||!o.geometry.getAttribute('_share')||!o.geometry.getAttribute('_sky')||!o.geometry.getAttribute('_flux'))throw new Error("Missing irradiance")
    const metal=['Alloy','Chrome','Polished','Brushed','Stainless','Aluminium','BlackGlass','ApplianceGlass','Mirror'].includes(m.name)
    const bounce=['Satin','Matte','Gloss','Board','Tile'].includes(m.name)
    const cloth=['Textile','Wool','Loop','Velvet','Fur'].includes(m.name)
@@ -159,18 +166,27 @@ function viewer(model,{rooms,nav}){
    if(m.name==='Floor')m.roughness=.51
    if(m.name==='Travertine')m.normalScale.setScalar(.71)
    m.onBeforeCompile=shader=>{
-     Object.assign(shader.uniforms,{evening,shadesOpen,interior})
+     Object.assign(shader.uniforms,{evening,shadesOpen,interior,circuits})
      shader.vertexShader=`
+       uniform vec4 circuits[32];
+       attribute vec4 _circuit, _share;
+       varying float lampLevel;
+       float powerAt(int code){return circuits[code/4][code%4];}
        attribute vec4 _sky;
        attribute vec4 _flux;
        varying vec4 daylight;
        varying vec3 fixtures;
      `+shader.vertexShader.replace('#include <begin_vertex>',`
        #include <begin_vertex>
+       ivec4 keys=ivec4(floor(_circuit*255.+.5));
+       vec4 onMask=vec4(powerAt(keys.x),powerAt(keys.y),powerAt(keys.z),powerAt(keys.w));
+       lampLevel=dot(_share,onMask);
        daylight=4.*_sky*_sky;
-       fixtures=4.*_flux.rgb*_flux.rgb;
+       fixtures=4.*_flux.rgb*_flux.rgb*lampLevel;
+       daylight.w*=lampLevel;
      `)
      shader.fragmentShader=`
+       varying float lampLevel;
        uniform float evening,interior;
        uniform vec2 shadesOpen;
        varying vec4 daylight;
@@ -180,12 +196,16 @@ function viewer(model,{rooms,nav}){
        float sky=daylight.x+dot(daylight.yz,fabric);
        vec3 sunRoom=sky*vec3(1.0,.956,.89)*(1.28/(1.+.61*sky));
        vec3 luminaire=fixtures*vec3(.785,.741,.721)+vec3(1.,.68,.395)*daylight.w*.115;
-       vec3 bounce=mix(sunRoom+vec3(1.,.8,.56)*daylight.w*.048,
+       vec3 bounce=mix(sunRoom+luminaire*.86,
                        luminaire+min(sky,.92)*vec3(.024,.039,.091),evening);
        // Keep the live specular response. Only diffuse energy is precomputed.
        outgoingLight+=bounce*(diffuseColor.rgb*(1.0-metalnessFactor)+.023*metalnessFactor)*mix(.32+.4*evening,1.,interior);
        #include <opaque_fragment>
      `)
+     if(['Light','Downlight','Opal'].includes(m.name)){
+       shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
+         '#include <emissivemap_fragment>\n totalEmissiveRadiance*=lampLevel;')
+     }
      if(m.name==='Shade'){
        // Retain the optical density of the hem and the gradient across
        // each fold as the cloth gathers. The normal is camera-independent.
@@ -231,10 +251,15 @@ function viewer(model,{rooms,nav}){
             vec3 wr=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
             vec2 uvProbe=vec2(atan(wr.z,wr.x)*.1591549431+.5,asin(clamp(wr.y,-1.,1.))*.318309886+.5);
             vec3 reflected=textureLod(probes,vec3(uvProbe,probe*2.+evening),.21+roughnessFactor*5.95).rgb;
-            vec3 litGlass=reflected*reflected*6.25;
+            vec3 litGlass=reflected*reflected*6.25*mix(1.,.16+.84*lampLevel,evening);
             float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
             vec3 reflectance=mix(mix(vec3(.037),diffuseColor.rgb,metalnessFactor),vec3(.95),edge);
-            outgoingLight+=litGlass*reflectance*(.78-.39*roughnessFactor);
+            // Local probes at the outlets supply the reflected room. Attenuate
+            // the broad studio fill there to keep the curved chrome readable.
+            if(probe>=14.5){
+              outgoingLight*=.39;
+              outgoingLight+=litGlass*reflectance*1.09;
+            }else outgoingLight+=litGlass*reflectance*(.78-.39*roughnessFactor);
           }
           #include <opaque_fragment>
        `)
@@ -282,18 +307,27 @@ function viewer(model,{rooms,nav}){
        #include <opaque_fragment>
      `)
    }
-   m.customProgramCacheKey=()=>leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
+   m.customProgramCacheKey=()=>['Light','Opal','Downlight'].includes(m.name)?'diffuser':leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
  })
  // Keep apertures recessed. Side views still see the baffle around the lens.
  const lenses=roof.userData.spots
  const glass=new T.InstancedMesh(new T.CircleGeometry(.013,20),new T.MeshBasicMaterial({color:new T.Color(7.2,5.4,3.41),side:T.DoubleSide}),lenses.length)
- for(const [i,[x,y,z]] of lenses.entries())glass.setMatrixAt(i,new T.Matrix4().makeRotationX(PI*.5).setPosition(x,y-.014,z))
+
  glass.frustumCulled=false
  glass.raycast=()=>{}
  scene.add(glass)
  const dim=new T.Color(.017,.024,.042),dusk=new T.Color(.044,.079,.163)
  refreshLight=()=>{
-   evening.value=night?1:0; interior.value=walk?1:0;glass.visible=walk&&night
+   evening.value=night?1:0; interior.value=walk?1:0
+   lamps.sync(night)
+   // Compact active apertures into one draw and suppress the local wall
+   // wash in each disabled cove. Shadow and mirror caches are invalidated below.
+   glass.visible=walk;glass.count=0
+   for(const [i,[x,y,z]] of lenses.entries()){
+     if(lamps.values[i])glass.setMatrixAt(glass.count++,new T.Matrix4().makeRotationX(PI*.5).setPosition(x,y-.014,z))
+   }
+   glass.instanceMatrix.needsUpdate=true
+   strips.forEach((v,i)=>{v.y=lamps.values[lighting.coves[i]]?roof.userData.coves[i][1]:-20})
    gl.toneMappingExposure=walk&&!night?.90:.99
    sun.intensity=night?0:walk?.14:1.82
    sun.color.setHex(night?0x98bcff:0xfff1da)
@@ -306,8 +340,8 @@ function viewer(model,{rooms,nav}){
      if(m.name==='Shade'){m.opacity=night?.86:.82;m.emissive.setRGB(1,.97,.915);m.emissiveIntensity=night?.017:.43}
      if(m.name==='Window'){m.emissive.setRGB(1,.99,.97);m.emissiveIntensity=night?0:1.5}
      if(m.name==='Light'){m.emissiveIntensity=night?5.2:1.68;m.emissive.setRGB(1,night?.675:.8,night?.36:.52)}
-     if(m.name==='Downlight'){m.emissive.setRGB(1,.72,.47);m.emissiveIntensity=night?6:0}
-     if(m.name==='Opal'){m.emissiveIntensity=night?2.86:.25;m.emissive.setRGB(1,.685,.393)}
+     if(m.name==='Downlight'){m.emissive.setRGB(1,.72,.47);m.emissiveIntensity=night?6:4.1}
+     if(m.name==='Opal'){m.emissiveIntensity=night?2.86:1.65;m.emissive.setRGB(1,.685,.393)}
      if(m.name==='Display'){m.emissiveMap=m.map;m.emissive.setRGB(1,.89,.76);m.emissiveIntensity=night?.29:0}
    }
    gl.shadowMap.needsUpdate=true;redraw()
@@ -384,7 +418,7 @@ function viewer(model,{rooms,nav}){
      if(keys.size||destination)redraw()
      view()
    }
-   doorPrompt.update(now,walk&&list.hidden)
+   doorPrompt.update(now,walk&&list.hidden&&!lamps.opened)
    if(dirty||recent){
      activeUntil=now+135
      clearTimeout(settle);settle=setTimeout(redraw,170)
@@ -432,6 +466,8 @@ function viewer(model,{rooms,nav}){
    const [x,z]=grid.move(p.x,p.z,dx,dz,passDoors,slide)
    const distance=Math.hypot(x-p.x,z-p.z)
    p.set(x,heightAt(x,z),z)
+   const space=lamps.locate(x,z,room)
+   if(space!==room){room=space;roomLabel()}
    return distance
  }
  function walkTo(x,z,retries=1){
@@ -523,7 +559,7 @@ function viewer(model,{rooms,nav}){
    if(locked())document.exitPointerLock()
  }
  function grab(){
-   if(!walk||touch||locked()||pending||!list.hidden)return
+   if(!walk||touch||locked()||pending||!list.hidden||lamps.opened)return
    const epoch=++lockEpoch
    pending=true;resumeLook=false
    canvas.focus({preventScroll:true})
@@ -550,10 +586,10 @@ function viewer(model,{rooms,nav}){
    document.body.classList.toggle('looking',active)
    if(active){
      resumeLook=false;canvas.focus({preventScroll:true})
-     tip('移动鼠标环顾 · WASD 行走 · Esc 释放鼠标')
+     tip('WASD 行走 · L 调灯 · Esc 释放鼠标')
    }else if(had&&walk){
      stopMoving();resumeLook=true
-     tip('点击画面继续漫游 · Esc 回到全屋')
+     if(!lamps.opened)tip('点击画面继续漫游 · Esc 回到全屋')
    }
  })
  document.addEventListener('mousemove',e=>{
@@ -567,7 +603,7 @@ function viewer(model,{rooms,nav}){
  let anchor,permission,watching=false,ready=false
  function calibrate(){anchor=null}
  function motion(e){
-   if(!walk||document.hidden||!list.hidden||pointers.size){calibrate();return}
+   if(!walk||document.hidden||!list.hidden||lamps.opened||pointers.size){calibrate();return}
    if(![e.alpha,e.beta,e.gamma].every(Number.isFinite))return
    const rad=PI/180
    const f=new V(0,0,-1).applyEuler(new T.Euler(e.beta*rad,e.gamma*rad,e.alpha*rad,'ZXY'))
@@ -614,7 +650,13 @@ function viewer(model,{rooms,nav}){
      redraw()
    }
  })
+ function roomLabel(){
+   $('#label').textContent=walk?rooms[room][0]:'漫游'
+   $('#enter').title=walk?'回到房间初始视角':'进入室内'
+   $('#enter').setAttribute('aria-label',walk?'回到'+rooms[room][0]+'初始视角':'进入室内')
+ }
  function mode(active,isFlat=false){
+   lamps.close()
    document.title='全屋 3D'
    walk=active;flat=isFlat;stopMoving();pristine=true;resumeLook=false
    if(!walk){release();unwatch()}
@@ -632,9 +674,7 @@ function viewer(model,{rooms,nav}){
      d.to=d.u=+(fit ? walk&&room===14&&['Fit11','Fit12'].includes(d.g.name) : d.g.name!=='Entry' && (walk||flat));updateDoor(d)
    }
    for(const [id,b] of [['#all',!walk&&!flat],['#plan',flat],['#enter',walk]])$(id).setAttribute('aria-pressed',String(b))
-   $('#label').textContent=walk?rooms[room][0]:'漫游'
-   $('#enter').title=walk?'回到房间初始视角':'进入室内'
-   $('#enter').setAttribute('aria-label',walk?'回到'+rooms[room][0]+'初始视角':'进入室内')
+   roomLabel()
    menu(false);hideHelp();shape()
  }
  function enter(i,guide=false){
@@ -646,7 +686,7 @@ function viewer(model,{rooms,nav}){
  }
  function menu(show){
    doorPrompt.clear()
-   hideHelp();calibrate();if(show){release()}else if(walk)redraw();list.hidden=!show;chooser.setAttribute('aria-expanded',String(show))
+   hideHelp();calibrate();if(show){lamps.close();release()}else if(walk)redraw();list.hidden=!show;chooser.setAttribute('aria-expanded',String(show))
    Array.from(list.children).forEach((b,i)=>b.setAttribute('aria-current',String(walk&&room===i)))
  }
  function hideHelp(){clearTimeout(helpTimer);help.classList.remove('show')}
@@ -725,12 +765,19 @@ function viewer(model,{rooms,nav}){
  })
  for(const k of ['pointercancel','lostpointercapture'])canvas.addEventListener(k,e=>pointers.delete(e.pointerId))
  canvas.addEventListener('wheel',e=>{
-   if(!walk)return
+   if(!walk||lamps.opened)return
    e.preventDefault();hideHelp()
    const step=clamp(-e.deltaY*.0026,-.16,.16);go(step*Math.cos(yaw),step*Math.sin(yaw));redraw()
  },{passive:false})
  window.addEventListener('keydown',e=>{
    if(e.metaKey||e.ctrlKey||e.altKey)return
+   if(e.code==='KeyL'&&!e.isComposing&&!e.shiftKey){
+     e.preventDefault();if(!e.repeat)lamps.toggle(true);return
+   }
+   if(lamps.opened){
+     if(e.code==='Escape'&&!e.repeat){e.preventDefault();lamps.close(true);redraw()}
+     return
+   }
    if(e.code==='Tab'&&locked()){release();return}
    if(e.code==='Escape'){
      if(e.repeat)return
@@ -744,7 +791,7 @@ function viewer(model,{rooms,nav}){
      if(doorPrompt.trigger())e.preventDefault()
    }
    else if(walk&&list.hidden&&/^(Key[WASDQE]|ShiftLeft|Arrow(Left|Right|Up|Down))$/.test(e.code)){e.preventDefault();hideHelp();keys.add(e.code);redraw()}
-   else if(!walk&&list.hidden){
+   else if(!walk&&list.hidden&&!lamps.opened){
      if(e.code==='Equal'||e.code==='Minus'){const factor=e.code==='Equal'?1.2:1/1.2
        if(flat){ortho.zoom=clamp(ortho.zoom*factor,controls.minZoom,controls.maxZoom);ortho.updateProjectionMatrix()}
        else orbit.position.sub(controls.target).divideScalar(factor).add(controls.target)
@@ -761,7 +808,7 @@ function viewer(model,{rooms,nav}){
  window.addEventListener('blur',()=>{calibrate();release()})
  window.addEventListener('resize',shape)
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
- if(DEBUG)globalThis.testView={report:()=>({done:stable,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
+ if(DEBUG)globalThis.testView={lamps,report:()=>({done:stable,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
  mode(false)
  state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
 }
