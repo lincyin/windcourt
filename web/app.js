@@ -1,3 +1,5 @@
+import {loadPacket} from './packet.js'
+import {prepareVisibility} from './visibility.js'
 import {createCasements} from './casements.js'
 import {makeCompass} from './compass.js'
 import {makeGarden} from './garden.js'
@@ -12,7 +14,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import {createDoorPrompt} from './doors.js'
 import {createNav} from './nav.js'
-const $=s=>document.querySelector(s), canvas=$('canvas'), state=$('#state'), help=$('#help'), chooser=$('#choose'), list=$('#rooms')
+const $=s=>document.querySelector(s)
+let canvas=$('canvas')
+const state=$('#state'), help=$('#help'), chooser=$('#choose'), list=$('#rooms')
 const {t,name:translated,onChange}=localize(window)
 const V=T.Vector3, clamp=T.MathUtils.clamp, PI=Math.PI
 const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches, touch=matchMedia('(pointer:coarse)').matches
@@ -33,18 +37,21 @@ async function open(){
  if(/^#[\w-]{43}$/.test(location.hash) && location.protocol==='https:'){
    history.replaceState(null,'',location.pathname+location.search)
  }
- const local=$('#asset')
- let buf
- if(local){buf=b64(local.textContent).buffer;local.remove()}
- else{
-   const r=await fetch(PACKET,{credentials:'omit',referrerPolicy:'no-referrer'})
-   if(!r.ok)throw 'download'
-   buf=await r.arrayBuffer()
+ const {cfg,glb}=await loadPacket()
+ // Only a full-screen resolve reaches the default framebuffer on the HDR
+ // path. Keep multisampling and depth on the actual 3D targets instead.
+ let context=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false})
+ if(!context)throw 'webgl'
+ if(!context.getExtension('EXT_color_buffer_float')){
+   // Direct rendering still needs a depth buffer and native edge coverage.
+   const direct=canvas.cloneNode(false)
+   context.getExtension('WEBGL_lose_context')?.loseContext()
+   canvas.replaceWith(direct);canvas=direct
+   context=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:true})
+   if(!context)throw 'webgl'
  }
- const n=new DataView(buf).getUint32(0,true),cfg=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n)))
- if(!canvas.getContext('webgl2',{alpha:true,antialias:true}))throw 'webgl'
- const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf.slice(4+n),'')
- viewer(scene,cfg)
+ const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(glb,'')
+ viewer(scene,cfg,context)
 }
 open().catch(e=>{
  if(DEBUG)console.error(e)
@@ -54,11 +61,13 @@ open().catch(e=>{
  state.dataset.text=['download','webgl'].includes(e)?e:'failed'
  state.textContent=t(state.dataset.text)
 })
-function viewer(model,{rooms,nav,lighting,zones,en,site}){
+function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  const compass=makeCompass(site.north,onChange)
  const roomName=i=>translated(en.rooms,rooms[i][0])
- const grid=createNav(nav), scene=new T.Scene(),gl=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
- const draw=ambient(gl,touch);const light=new T.HemisphereLight(0xfffaff,0xffe3c5,1.15),sun=new T.DirectionalLight(0xfff1da,1.95)
+ const grid=createNav(nav), scene=new T.Scene(),gl=new T.WebGLRenderer({canvas,context,alpha:true})
+ const shadowPhase={value:0}
+ const draw=ambient(gl,touch,shadowPhase)
+ const light=new T.HemisphereLight(0xfffaff,0xffe3c5,1.15),sun=new T.DirectionalLight(0xfff1da,1.95)
  sun.position.set(3.5,13,-2.5)
  sun.castShadow=true
  const size=Math.min(gl.capabilities.maxTextureSize,touch?2048:4096)
@@ -97,6 +106,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
    return d
  })
  function fold(d,t){
+   reflectionDirty=true
    shadesOpen.value[d.g.name==='RomanEast'?'x':'y']=t
    for(const {geo,xyz,delta} of d.folds){
      const pos=geo.attributes.position
@@ -147,6 +157,12 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
  })
  const circuits={value:lamps.values}
  const evening={value:0},lit=new Set()
+ // Rotate the PCF disk independently of the pixel jitter. The same cached
+ // depth map now contributes fresh shadow samples to every still pass.
+ const shadowChunk='uniform float shadowPhase;\n'+T.ShaderChunk.shadowmap_pars_fragment.replaceAll(
+   'interleavedGradientNoise( gl_FragCoord.xy ) * PI2',
+   'interleavedGradientNoise( gl_FragCoord.xy ) * PI2 + shadowPhase'
+ )
  const shadesOpen={value:new T.Vector2()}
  const interior={value:0}
  const deck=roof.userData.deck
@@ -169,6 +185,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
    const metal=['Alloy','Chrome','Polished','Brushed','Stainless','Aluminium','BlackGlass','ApplianceGlass','Mirror'].includes(m.name)
    const bounce=['Satin','Matte','Gloss','Board','Tile'].includes(m.name)
    const cloth=['Textile','Wool','Loop','Velvet','Fur','Acoustic'].includes(m.name)
+   const wood=['Floor','Table','Oak','DarkAsh','BlackBoard'].includes(m.name)
    const leaf=m.name==='Leaf'
    const mirror=m.name==='Mirror'
    // The silver layer also covers small vanity discs and distant mirrors.
@@ -176,7 +193,19 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
    if(m.name==='Floor')m.roughness=.51
    if(m.name==='Travertine')m.normalScale.setScalar(.71)
    m.onBeforeCompile=shader=>{
-     Object.assign(shader.uniforms,{evening,shadesOpen,interior,circuits})
+     Object.assign(shader.uniforms,{evening,shadesOpen,interior,circuits,shadowPhase})
+     shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',shadowChunk)
+     if(wood){
+       // Use the filtered grain already sampled for colour. No second lookup
+       // or high-frequency procedural pattern at grazing angles.
+       shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+         #include <roughnessmap_fragment>
+         #ifdef USE_MAP
+           float grain=dot(sampledDiffuseColor.rgb,vec3(.23,.68,.09));
+           roughnessFactor+=clamp((.5-grain)*.15,-.04,.04);
+         #endif
+       `)
+     }
      shader.vertexShader=`
        uniform vec4 circuits[32];
        attribute vec4 _circuit, _share;
@@ -317,7 +346,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
        #include <opaque_fragment>
      `)
    }
-   m.customProgramCacheKey=()=>['Light','Opal','Downlight'].includes(m.name)?'diffuser':leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
+   m.customProgramCacheKey=()=>['Light','Opal','Downlight'].includes(m.name)?'diffuser':wood?'grain':leaf?'blade':cloth?'pile':mirror?'silver':m.name==='Shade'?'linen':metal?'radiance':bounce?'recess-lines':'installed'
  })
  // Keep apertures recessed. Side views still see the baffle around the lens.
  const lenses=roof.userData.spots
@@ -326,12 +355,15 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
  glass.frustumCulled=false
  glass.raycast=()=>{}
  scene.add(glass)
+ const receivers=[]
+ model.traverse(o=>{if(o.receiveShadow)receivers.push(o)})
  const dim=new T.Color(.017,.024,.042),dusk=new T.Color(.044,.079,.163)
+ let reflectionDirty=true
  refreshLight=()=>{
    evening.value=night?1:0; interior.value=walk?1:0
    lamps.sync(night)
    // Compact active apertures into one draw and suppress the local wall
-   // wash in each disabled cove. Shadow and mirror caches are invalidated below.
+   // wash in each disabled cove. The sun and occluders have not moved.
    glass.visible=walk;glass.count=0
    for(const [i,[x,y,z]] of lenses.entries()){
      if(lamps.values[i])glass.setMatrixAt(glass.count++,new T.Matrix4().makeRotationX(PI*.5).setPosition(x,y-.014,z))
@@ -339,6 +371,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
    glass.instanceMatrix.needsUpdate=true
    strips.forEach((v,i)=>{v.y=lamps.values[lighting.coves[i]]?roof.userData.coves[i][1]:-20})
    gl.toneMappingExposure=walk&&!night?.90:.99
+   // The directional light contributes no radiance after dark.
+   for(const o of receivers)o.receiveShadow=!night
    sun.intensity=night?0:walk?.14:1.82
    sun.color.setHex(night?0x98bcff:0xfff1da)
    light.color.setHex(night?0xffe0c1:0xfffaff)
@@ -354,7 +388,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
      if(m.name==='Opal'){m.emissiveIntensity=night?2.86:1.65;m.emissive.setRGB(1,.685,.393)}
      if(m.name==='Display'){m.emissiveMap=m.map;m.emissive.setRGB(1,.89,.76);m.emissiveIntensity=night?.29:0}
    }
-   gl.shadowMap.needsUpdate=true;redraw()
+   reflectionDirty=true;redraw()
  }
  // Underlay shares the actual cut outline of the parquet. A subpixel
  // crack at an end grain can only reveal matching wood, never the sky.
@@ -368,6 +402,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
    }
  })
  scene.add(backing)
+ // Submit material compilation together before building the spatial index.
+ // Compilers with parallel linking can work while the CPU computes bounds.
+ draw.prepare?.(model,orbit,scene)
+ prepareVisibility(scene,model)
  const reflect=makeMirrors(gl,scene,model,touch)
  const floorShadow=new T.Mesh(new T.PlaneGeometry(100,100),new T.ShadowMaterial({color:0x75604b,opacity:.075}))
  floorShadow.rotation.x=-PI/2;floorShadow.position.y=new T.Box3().setFromObject(model).min.y-.025
@@ -438,7 +476,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
    camera.updateMatrixWorld()
    compass(camera)
    garden.update(camera,walk,flat,night)
-   reflect(camera,walk,moving,night)
+   reflect(camera,walk,moving,night,reflectionDirty)
+   reflectionDirty=false
    if(walk)garden.focus(gl,camera,night)
    passIndex=0
    draw(scene,camera,moving,passIndex)
@@ -719,9 +758,13 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
  function point(e){return new T.Vector2(e.clientX/canvas.clientWidth*2-1,1-e.clientY/canvas.clientHeight*2)}
  function pick(e){
    ray.setFromCamera(point(e),camera)
-   let hits=[]
-   model.traverseVisible(o=>{if(o.isMesh&&(casements.has(o)||meshToGate.has(o)||o.material.opacity>.25))ray.intersectObject(o,false,hits)})
-   return hits[0]
+   const hits=[]
+   model.traverseVisible(o=>{
+     if(o.isMesh&&o.layers.test(ray.layers)&&(casements.has(o)||meshToGate.has(o)||o.material.opacity>.25))o.raycast(ray,hits)
+   })
+   let nearest
+   for(const hit of hits)if(!nearest||hit.distance<nearest.distance)nearest=hit
+   return nearest
  }
  let lastTap=null
  function activate(d){

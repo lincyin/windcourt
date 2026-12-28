@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import {build} from 'esbuild'
 import {createHash} from 'node:crypto'
+import {gzipSync} from 'node:zlib'
 const site=process.argv.includes('--publish'), offline=process.argv.includes('--offline');
+if(site&&offline)throw new Error('Choose --publish or --offline')
 const mode=site?'public':offline?'offline':'dev'
 const dst='dist/'+mode+'/'
 fs.mkdirSync(dst,{recursive:true})
@@ -12,19 +14,26 @@ const cfg=Buffer.from(JSON.stringify({rooms,nav,lighting,zones,en,site:JSON.pars
 const header=Buffer.alloc(4); header.writeUInt32LE(cfg.length)
 const packet=Buffer.concat([header,cfg,glb])
 if(site && !nav)throw new Error('Missing navigation data')
-const file=site?'scene-'+createHash('sha256').update(packet).digest('hex').slice(0,16)+'.bin':'scene.bin'
+// Keep the .bin extension so static servers serve the gzip payload as-is.
+const payload=site?gzipSync(packet,{level:9}):packet
+const file=site?'scene-'+createHash('sha256').update(payload).digest('hex').slice(0,16)+'.bin':'scene.bin'
 const bundle=await build({entryPoints:['app.js'],bundle:true,format:'iife',minify:true,legalComments:'none',write:false,
- define:{DEBUG:JSON.stringify(mode==='dev'),PACKET:JSON.stringify(file)}})
+ define:{DEBUG:JSON.stringify(mode==='dev'),PACKET:JSON.stringify(file),PACKET_GZIP:JSON.stringify(site),
+         PACKET_INFO_SIZE:String(header.length+cfg.length),PACKET_GLB_SIZE:String(glb.length)}})
 const script=bundle.outputFiles[0].text.replaceAll('</script','<\\/script')
 let html=fs.readFileSync('page.html','utf8').replace('/* viewer */',()=>script)
 if(offline)html=html.replace('<script>',()=>'<script id="asset" type="application/octet-stream">'+packet.toString('base64')+'</script><script>')
-else fs.writeFileSync(dst+file,packet)
+else fs.writeFileSync(dst+file,payload)
 fs.writeFileSync(dst+'index.html',html)
-fs.writeFileSync(dst+'NOTICE.txt',['three/LICENSE','meshoptimizer/LICENSE.md'].map(path=>fs.readFileSync('node_modules/'+path,'utf8')).join('\n\n'))
+const notices=['three/LICENSE','meshoptimizer/LICENSE.md'].map(path=>fs.readFileSync('node_modules/'+path,'utf8'))
+// Three ships the MIT-licensed fflate module with a link to its license.
+if(site)notices.push('fflate (https://github.com/101arrowz/fflate)\n'+
+  notices[1].replace(/^Copyright .*$/m,'Copyright (c) 2020 Arjun Barrett'))
+fs.writeFileSync(dst+'NOTICE.txt',notices.join('\n\n'))
 if(site){
  // Leave only the currently referenced packet in the generated Pages directory.
  for(const old of fs.readdirSync(dst)){
    if(old!==file && /^(?:view-[a-f0-9]{12}|scene-[a-f0-9]{16})\.bin$/.test(old))fs.unlinkSync(dst+old)
  }
 }
-console.log(mode,file,packet.length,html.length)
+console.log(mode,file,payload.length,'bytes,',packet.length,'uncompressed,',html.length,'HTML characters')

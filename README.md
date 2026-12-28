@@ -20,7 +20,9 @@ Revision 26 centers the ceramic sculpture in each bathroom above the toilet. The
 
 Revision 25 adds nine wall-mounted plants to each face of the dining pier and five potted plants across the apartment. The tableware is modeled after Marimekko designs, including the [Oiva / Unikko](https://www.marimekko.com/eu_en/073642-190) collection. The patterns and shapes are interpretations made for the walkthrough.
 
-During movement the viewer smooths diagonal edges and uses hardware multisampling where the device and buffer size allow. Once the camera stops, it combines nine or thirteen subpixel views to refine thin geometry and material detail, then stops drawing. Turning, moving a door or changing the light resets the accumulation. A nearby vanity mirror updates as the viewer moves. Turns in place reuse the existing reflection. The small makeup mirror uses a polished silver finish.
+The public site streams a losslessly compressed scene into memory. The model, textures and lighting data match the offline version. The viewer checks small groups of adjacent triangles to skip off-screen geometry and speed up clicks and door prompts. Moving panels and shades keep their own live bounds.
+
+During movement the viewer smooths diagonal edges and uses hardware multisampling where the device and buffer size allow. Once the camera stops, it combines nine or thirteen subpixel views to refine thin geometry and material detail. Each pass also samples a different part of the shadow and contact shading pattern. Once the image settles, drawing stops. Turning, moving a door or changing the light resets the accumulation. A nearby vanity mirror updates as the viewer moves. Turns in place reuse the existing reflection. The small makeup mirror uses a polished silver finish.
 
 ## Controls
 

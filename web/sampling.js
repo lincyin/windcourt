@@ -14,6 +14,16 @@ export function stillPattern(small,pixels){
   return small||pixels>3600000?nine:thirteen
 }
 
+// Both still counts are odd and coprime to 2 and 5. Visit every angular
+// and radial bin, starting at the centre of the moving sample's stratum.
+// Advancing by the spiral tap angle would repeat the previous spokes.
+export function occlusionSample(index,count){
+  return {
+    angle:2*Math.PI*((index*5)%count)/count,
+    radial:((index*2+Math.floor(count/2))%count+.5)/count
+  }
+}
+
 // The WebGL limit alone doesn't say which sample counts support both
 // the half-float colour attachment and the depth buffer. Query once.
 export function coverage(gl){

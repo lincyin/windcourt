@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {stillPattern,coverage,coverageBudget} from './sampling.js'
+import {stillPattern,coverage,coverageBudget,occlusionSample} from './sampling.js'
 
 // Detect a stair step from the cross gradient in perceptual luminance.
 // Filter along the edge tangent only. Aligned lines, fine symmetrical
@@ -26,7 +26,7 @@ const edgeResolve=`
 
 // Contact shading in view space. Accumulate subpixel samples only when
 // stationary. Each new view begins with a complete, independent exposure.
-export function ambient(gl,small){
+export function ambient(gl,small,shadowPhase){
   if(!gl.extensions.has('EXT_color_buffer_float'))return (scene,cam)=>gl.render(scene,cam)
   const limits=coverage(gl)
   const limit=Math.min(gl.capabilities.maxTextureSize,gl.getContext().getParameter(gl.getContext().MAX_RENDERBUFFER_SIZE))
@@ -42,13 +42,13 @@ export function ambient(gl,small){
   const pass=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const material=new T.ShaderMaterial({
    depthTest:false,depthWrite:false,
-   uniforms:{rotation:{value:0},taps:{value:24},zbuf:{value:depthTexture},size:{value:size},inv:{value:new T.Matrix4()},lens:{value:1},pers:{value:1}},
+   uniforms:{rotation:{value:0},radial:{value:.5},taps:{value:24},zbuf:{value:depthTexture},size:{value:size},inv:{value:new T.Matrix4()},lens:{value:1},pers:{value:1}},
    vertexShader:'varying vec2 uvv;void main(){uvv=uv;gl_Position=vec4(position.xy,0.,1.);}',
    fragmentShader:`
     varying vec2 uvv;
     uniform mat4 inv;
     uniform vec2 size;
-    uniform float lens, pers,rotation;
+    uniform float lens,pers,rotation,radial;
     uniform int taps;
     uniform highp sampler2D zbuf;
     vec3 viewPoint(vec2 f){
@@ -70,13 +70,15 @@ export function ambient(gl,small){
         float k=0.;
         int samples=taps;
         for(int i=0;i<samples;i++){
-          float t=(float(i)+.5)/float(samples);
+          float t=(float(i)+radial)/float(samples);
           vec2 xy=(floor(gl_FragCoord.xy+v*(1.75+t*t*radius))+.5)*texel;
+          v=mat2(-.73737,.67549,-.67549,-.73737)*v;
+          // Clamping an off-screen tap invents an occluder at the border.
+          if(any(greaterThan(abs(xy-.5),vec2(.5))))continue;
           vec3 delta=viewPoint(xy)-p;
           float d2=dot(delta,delta);
           float c=max(0.,dot(delta,n)*inversesqrt(d2+.000002)-.058);
           k+=c*(1.-smoothstep(.002,.39,d2));
-          v=mat2(-.73737,.67549,-.67549,-.73737)*v;
         }
         occ=min(1.65,k*mix(3.45,3.28,pers)/float(samples));
       }
@@ -189,6 +191,9 @@ export function ambient(gl,small){
       gl_FragColor=vec4(clamp(rgb,vec3(0.),vec3(9.)),weight);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      // During motion this is the final 8-bit output. Keep the same
+      // dither as the still resolve, never blend noise into HDR history.
+      if(motionAA>0.)gl_FragColor.rgb+=(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/280.;
     }
    `})
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),material)
@@ -218,7 +223,9 @@ export function ambient(gl,small){
      const u=material.uniforms
      draw.samples=samples.length
      u.taps.value=moving?(small?8:11):(small?12:18)
-     u.rotation.value=index*2.399963
+     const {angle,radial}=occlusionSample(index,samples.length)
+     u.rotation.value=angle
+     u.radial.value=radial
      // Offset only the projection. Leave camera pose, FOV and hit tests intact.
      if(index){
        saved.copy(cam.projectionMatrix);invSaved.copy(cam.projectionMatrixInverse)
@@ -233,8 +240,10 @@ export function ambient(gl,small){
      u.inv.value.copy(cam.projectionMatrixInverse);u.pers.value=cam.isPerspectiveCamera?1:0
      u.lens.value=size.y*cam.projectionMatrix.elements[5]*.5
      try{
+       shadowPhase.value=angle
        gl.setRenderTarget(target);gl.render(scene,cam)
      }finally{
+       shadowPhase.value=0
        if(index){cam.projectionMatrix.copy(saved);cam.projectionMatrixInverse.copy(invSaved)}
      }
      gl.setRenderTarget(shadow);plane.material=material;gl.render(pass,eye)
@@ -265,6 +274,15 @@ export function ambient(gl,small){
      }
      gl.setRenderTarget(null)
      gl.render(pass,eye)
+  }
+  draw.prepare=(model,camera,scene)=>{
+    if(!gl.extensions.has('KHR_parallel_shader_compile'))return
+    // Compile for the linear target, not the tone-mapped canvas.
+    const previous=gl.getRenderTarget()
+    try{
+      gl.setRenderTarget(buffer)
+      gl.compile(model,camera,scene)
+    }finally{gl.setRenderTarget(previous)}
   }
   return draw
 }

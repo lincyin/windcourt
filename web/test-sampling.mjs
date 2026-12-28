@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
-import {coverage,coverageBudget,stillPattern} from './sampling.js'
+import {coverage,coverageBudget,stillPattern,occlusionSample} from './sampling.js'
 
 for(const [small,pixels,count] of [[true,800000,9],[false,4200000,9],[false,1900000,13]]){
   const points=stillPattern(small,pixels)
   assert.equal(points.length,count)
+  const phases=points.map((_,i)=>occlusionSample(i,count))
+  assert.deepEqual(phases[0],{angle:0,radial:.5})
+  assert.equal(new Set(phases.map(p=>Math.round(p.angle*count/(2*Math.PI)))).size,count)
+  assert.equal(new Set(phases.map(p=>Math.floor(p.radial*count))).size,count)
+  assert(phases.every(p=>p.angle>=0&&p.angle<Math.PI*2&&p.radial>0&&p.radial<1))
   assert.deepEqual(points[0],[0,0])
   for(const axis of [0,1]){
     const bins=points.map(p=>Math.floor((p[axis]+.5)*count))

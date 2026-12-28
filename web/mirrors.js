@@ -162,8 +162,8 @@ export function makeMirrors(gl,scene,model,touch){
  const mirrors=large.length?[makePass(gl,scene,large,touch)]:[]
  const panes=mirrorFaces(model,true)
  const glass=panes.length?makePass(gl,scene,panes,touch,glassLayer(model,panes)):null
- const update=(camera,walk,interacting,night=false)=>{
-   const changed=gl.shadowMap.needsUpdate
+ const update=(camera,walk,interacting,night=false,invalidate=false)=>{
+   const changed=invalidate||gl.shadowMap.needsUpdate
    if(glass)glass.surface.visible=false
    for(const mirror of mirrors)mirror.surface.visible=false
    for(const mirror of mirrors)mirror.run(camera,walk,interacting,changed)
@@ -180,7 +180,9 @@ function makePass(gl,scene,faces,touch,glass=null){
  // The mirror texture is cached across subpixel passes. Its reflected
  // contours need coverage at capture time. Night glass stays diffused.
  const hdr=gl.extensions.has('EXT_color_buffer_float')
- const samples=hdr&&!glass&&!touch?coverage(gl).pair:0
+ // On touch screens the long side is capped at 784 pixels. Resolve
+ // at capture time here too, but never round up to four samples.
+ const samples=hdr&&!glass?coverage(gl).pair:0
  const target=new T.WebGLRenderTarget(1,1,{type:hdr?T.HalfFloatType:T.UnsignedByteType,samples})
   const surface=new T.Mesh(faces[0].geometry,glass?glassMaterial(target.texture,glass.uniforms):new T.ShaderMaterial({
     uniforms:{reflected:{value:target.texture}},
