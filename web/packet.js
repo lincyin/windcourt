@@ -1,9 +1,10 @@
 import {Gunzip} from 'three/addons/libs/fflate.module.js'
 
 // Each block ends on a base64 boundary. Limit temporary strings on file://.
-function readEmbedded(text,append){
+async function readEmbedded(text,append){
   const step=65536
   for(let i=0;i<text.length;i+=step){
+    if(i && i%(step*128)===0)await new Promise(resolve=>setTimeout(resolve,0))
     const block=text.slice(i,i+step).replace(/-/g,'+').replace(/_/g,'/')
     if(Uint8Array.fromBase64)append(Uint8Array.fromBase64(block))
     else{
@@ -42,11 +43,13 @@ async function readResponse(response,append){
   if(decoder)decoder.push(new Uint8Array(0),true)
 }
 
-export async function loadPacket(){
+export async function loadPacket(onProgress){
   // Split the 4-byte length + JSON prefix from the GLB as bytes arrive.
   // The GLB goes straight into GLTFLoader's final ArrayBuffer, without slice().
   const info=new Uint8Array(PACKET_INFO_SIZE), model=new Uint8Array(PACKET_GLB_SIZE)
   let offset=0
+  const total=info.length+model.length
+  onProgress?.(0)
   function append(chunk){
     if(offset+chunk.length>info.length+model.length)throw 'download'
     if(offset<info.length){
@@ -59,10 +62,11 @@ export async function loadPacket(){
       model.set(chunk,offset-info.length)
       offset+=chunk.length
     }
+    onProgress?.(offset/total)
   }
   const asset=document.getElementById('asset')
   if(asset){
-    readEmbedded(asset.textContent,append)
+    await readEmbedded(asset.textContent,append)
     asset.remove()
   }else{
     const response=await fetch(PACKET,{credentials:'omit',referrerPolicy:'no-referrer'})

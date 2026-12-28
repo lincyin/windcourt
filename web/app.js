@@ -33,12 +33,27 @@ function setNight(value){
  night=!!value
  refreshLight?.()
 }
+// Reserve the last steps for a decoded scene and the first WebGL frame.
+const stage=$('#stage'), percent=$('#percent'), amount=$('#amount')
+let progress=0
+function advance(value,label){
+ if(value<=progress)return
+ progress=value
+ if(label){
+   stage.dataset.text=label
+   stage.textContent=t(label)
+ }
+ state.setAttribute('aria-valuenow',String(value))
+ percent.textContent=value+'%'
+ amount.style.transform='scaleX('+(value/100)+')'
+}
 async function open(){
  // Discard the legacy access fragment so copied links stay public and short.
  if(/^#[\w-]{43}$/.test(location.hash) && location.protocol==='https:'){
    history.replaceState(null,'',location.pathname+location.search)
  }
- const {cfg,glb}=await loadPacket()
+ const {cfg,glb}=await loadPacket(fraction=>advance(Math.floor(fraction*94)))
+ advance(95,'preparing')
  // Only a full-screen resolve reaches the default framebuffer on the HDR
  // path. Keep multisampling and depth on the actual 3D targets instead.
  let context=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false})
@@ -52,13 +67,14 @@ async function open(){
    if(!context)throw 'webgl'
  }
  const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(glb,'')
+ advance(98,'framing')
  viewer(scene,cfg,context)
 }
 open().catch(e=>{
  if(DEBUG)console.error(e)
  state.hidden=false
- delete state.dataset.label
- state.removeAttribute('aria-label')
+ state.setAttribute('role','alert')
+ for(const attr of ['aria-labelledby','aria-valuemin','aria-valuemax','aria-valuenow'])state.removeAttribute(attr)
  state.dataset.text=['download','webgl'].includes(e)?e:'failed'
  state.textContent=t(state.dataset.text)
 })
@@ -571,6 +587,12 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    if(walk)garden.focus(gl,camera,night,moving)
    passIndex=0
    draw(scene,camera,moving,passIndex)
+   if(progress===98){
+     advance(100)
+     requestAnimationFrame(()=>{
+       state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
+     })
+   }
    if(!moving&&!dirty)finish()
  }
  // Navigation and doors. Speculative probes never change a door's state.
@@ -975,7 +997,6 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
  if(DEBUG)globalThis.testView={cabinetry,meshToGate,casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
  mode(false)
- state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
 }
 
 // Day/night control. Keep the scene and the current camera independent.

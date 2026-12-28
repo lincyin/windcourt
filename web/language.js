@@ -1,5 +1,7 @@
 const messages={
-  loading:['加载中','Loading the model'],
+  loading:['正在加载模型','Loading model'],
+  preparing:['正在准备场景','Preparing scene'],
+  framing:['正在绘制画面','Drawing first view'],
   download:['加载失败，请刷新重试。','Download failed. Refresh the page to try again.'],
   webgl:['浏览器未启用 WebGL 2，请开启硬件加速后重试。','WebGL 2 is unavailable. Enable hardware acceleration and try again.'],
   failed:['无法加载模型，请用新版浏览器刷新重试。','Unable to load the model. Try again in an up-to-date browser.'],

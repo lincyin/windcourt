@@ -21,9 +21,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor
 canvas:active{cursor:grabbing}canvas:focus{outline:none}canvas:focus-visible{outline:2px solid #7d8d83;outline-offset:-3px}
 body.ready canvas{opacity:1}
 #state{position:relative;max-width:80vw;text-align:center;color:#65645c;text-wrap:balance}
-#state:empty{height:2px;border-radius:3px;width:80px;background:#dcdad2;overflow:hidden}
-#state:empty:after{content:'';background:#868479;display:block;width:52%;height:100%;animation:travel 1s ease-in-out infinite alternate}
-@keyframes travel{from{transform:translateX(-30%)}to{transform:translateX(120%)}}
+#state[role=progressbar]{width:208px;color:#59584f;font-size:13px}
+#state .readout{display:flex;align-items:baseline;justify-content:space-between;gap:1em}
+#percent{font-variant-numeric:tabular-nums;font-weight:550}
+#state .track{display:block;overflow:hidden;position:relative;height:2px;margin-top:11px;border-radius:2px}
+#state .track:before,#amount{content:"";position:absolute;inset:0;background:currentColor}
+#state .track:before{opacity:.16}
+#amount{transform-origin:left;transform:scaleX(0)}
 aside{position:absolute;bottom:var(--base);display:flex;flex-direction:column;align-items:center;max-width:100%}
 nav,#rooms,#panel{padding:4px;border:1px solid #ffffffbf;background:#fffffff2;box-shadow:0 2px 6px #29210c09,0 8px 28px #26190312,0 0 0 1px #18150509}
 nav{display:flex;align-items:center;gap:2px;border-radius:28px}
@@ -43,7 +47,7 @@ button:active{background:#e3e1d9}
 button[aria-pressed=true],#rooms [aria-current=true]{background:#32332f;color:#fff}
 body.night{--line:#ffffff30;color:#f5f1e9;background:#191b20}
 body.night :is(nav,#rooms,#help,#panel){background:#26272bf5;border-color:#ffffff1a;color:#f5f1e9}
-body.night #state{color:#f5f1e9}
+body.night #state,body.night #state[role=progressbar]{color:#f5f1e9}
 body.night button:focus-visible{outline-color:#efca91}
 @media(hover:hover) and (pointer:fine){body.night button:hover{background:#ffffff1c}}
 body.night button:active{background:#ffffff2b}
@@ -51,7 +55,7 @@ body.night button[aria-pressed=true],body.night #rooms [aria-current=true]{backg
 body.night #night[aria-pressed=true]{background:#f8cb801a;color:#ffda9f}
 #help{position:absolute;bottom:calc(100% + 11px);white-space:nowrap;font-size:12px;letter-spacing:.06em;background:#fffefbea;color:#484943;padding:7px 14px;border-radius:24px;transition:opacity .25s;pointer-events:none;opacity:0}
 #help.show{opacity:1}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}#state:empty:after{animation:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media (max-height:540px){:root{--base:max(7px,env(safe-area-inset-bottom))}}
 body.looking nav{visibility:hidden}
 body.looking:after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:4px;height:4px;border-radius:50%;background:#fffe;box-shadow:0 0 2px 1px #1c1a1866;pointer-events:none}
@@ -135,7 +139,10 @@ body.night #compass{background:#222326e8;color:#eeece7;--north:#ff957c;box-shado
 </style></head>
 <body>
 <canvas data-label="canvas" tabindex="0"></canvas>
-<div id="state" role="status" data-label="loading"></div>
+<div id="state" role="progressbar" aria-labelledby="stage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <div class="readout"><span id="stage" data-text="loading">Loading model</span><span id="percent">0%</span></div>
+  <span class="track"><span id="amount"></span></span>
+</div>
 <button id="doorAction" type="button" aria-keyshortcuts="F" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h14v17M6 4l8-2v20l-8-1M11 12v1"/></svg><span aria-live="polite"></span><kbd aria-hidden="true">F</kbd></button>
 <div id="compass" role="img"><div aria-hidden="true">
 <svg viewBox="0 0 74 74"><circle cx="37" cy="37" r="26.5" stroke="currentColor" stroke-opacity=".38" stroke-width="1.35" stroke-linecap="round" stroke-dasharray="0.12 41.506" transform="rotate(45 37 37)" fill="none"/>

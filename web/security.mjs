@@ -57,7 +57,14 @@ try{
         }
       }))
     }
-    const {cfg,glb}=await loadPacket()
+    const progress=[]
+    const {cfg,glb}=await loadPacket(value=>{
+      assert(value>=0 && value<=1 && value>=(progress.at(-1)??0))
+      progress.push(value)
+    })
+    assert.equal(progress[0],0)
+    assert.equal(progress.at(-1),1)
+    assert(progress.some(p=>p>0 && p<1))
     assert.equal(requests,1)
     assert.deepEqual(cfg,data)
     assert(glb instanceof ArrayBuffer && Buffer.from(glb).equals(bytes.subarray(end)))

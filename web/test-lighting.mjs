@@ -16,7 +16,12 @@ for(let j=0;j<nav.h;j++)for(let i=0;i<nav.w;i++){
 }
 // The planter by the window leaves a direct route past the dining table.
 assert(walk.clear(3.71,-.91,3.71,.93),'Dining window bypass')
-const crosses=[[-2.252,-3.2,'x',6,0],[-1.76,-3.705,'z',12,0],[-2.169,-1.62,'x',5,4],[-2.252,.78,'x',7,3],[-.91,1.312,'z',3,8],[.25,1.312,'z',3,9],[-.302,4.84,'x',11,9],[.08,4.43,'x',9,13],[3.275,3.61,'z',14,10],[4.21,-2.73,'x',1,2],[.7,-3.2,'x',0,1],[3.71,-.53,'z',1,3],[-1.74,.285,'z',4,3]]
+// Probe the foyer boundary beyond the coat stand, and keep both sides passable.
+assert(!walk.can(.53,-3.335),'Coat stand footprint')
+assert(walk.clear(.66,-2.90,.74,-2.90),'Foyer to living room')
+assert(walk.clear(1.3,-3.55,1.3,-2.85),'Living side of screen')
+assert(walk.clear(-.33,-3.45,-.33,-2.95),'Island side of screen')
+const crosses=[[-2.252,-3.2,'x',6,0],[-1.76,-3.705,'z',12,0],[-2.169,-1.62,'x',5,4],[-2.252,.78,'x',7,3],[-.91,1.312,'z',3,8],[.25,1.312,'z',3,9],[-.302,4.84,'x',11,9],[.08,4.43,'x',9,13],[3.275,3.61,'z',14,10],[4.21,-2.73,'x',1,2],[.7,-2.90,'x',0,1],[3.71,-.53,'z',1,3],[-1.74,.285,'z',4,3]]
 for(const [x,z,dir,a,b] of crosses)for (const [delta,i] of [[-.04,a],[.04,b]]){let p=x+(dir==='x'?delta:0),q=z+(dir==='z'?delta:0);assert(walk.can(p,q)); assert.equal(id(p,q),i,JSON.stringify([p,q,i]))}
 console.log(rooms.length,'stations and',crosses.length,'thresholds verified')
 assert.equal(counts.at(-1),0)
