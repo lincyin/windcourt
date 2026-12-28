@@ -1,5 +1,4 @@
 const messages={
-  title:['全屋 3D','3D home tour'],
   loading:['加载中','Loading the model'],
   download:['加载失败，请刷新重试。','Download failed. Refresh the page to try again.'],
   webgl:['浏览器未启用 WebGL 2，请开启硬件加速后重试。','WebGL 2 is unavailable. Enable hardware acceleration and try again.'],
@@ -64,7 +63,6 @@ export function localize(win){
   function onChange(fn){listeners.add(fn);fn()}
   onChange(()=>{
     doc.documentElement.lang=language==='zh'?'zh-CN':'en'
-    doc.title=t('title')
     for(const el of doc.querySelectorAll('[data-text]'))el.textContent=t(el.dataset.text)
     for(const el of doc.querySelectorAll('[data-label]'))el.setAttribute('aria-label',t(el.dataset.label))
     for(const el of doc.querySelectorAll('[data-tip]'))el.title=t(el.dataset.tip)+(el.id==='lights'?' · L':'')
