@@ -1,6 +1,6 @@
 {
   "name": "windcourt",
-  "version": "30.0.0",
+  "version": "30.1.0",
   "description": "Private model and viewer",
   "scripts": {
     "test": "node test-sampling.mjs && node test-language.mjs && node test-lighting.mjs && node check-acoustic.mjs && node test-site.mjs",

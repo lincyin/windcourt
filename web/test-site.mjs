@@ -26,17 +26,23 @@ for(const compact of [true,false]){
   assert(garden.grove.visible&&garden.grove.children.every(tree=>tree.visible))
   const sides=new Set()
   for(const [i,m] of garden.grove.children.entries()){
-    const [x,z,top,r]=trees[i]
+    const [x,z,top,r]=garden.planting[i]
     const side=Math.abs(x)>Math.abs(z)?Math.sign(x):Math.sign(z)*2
     sides.add(side)
     const box=new T.Box3().setFromObject(m,true)
     assert(Math.abs(box.max.y-top)<.001)
     assert(Math.max(box.max.x-x,box.max.z-z,x-box.min.x,z-box.min.z)<=r+.001)
-    assert(box.max.x< -6.95 || box.min.x>6.55 || box.min.z>5.78 || box.max.z< -5.91 || (box.max.x< -5.21&&box.min.z>4))
-    if(side===-1&&x>-10.4)assert(top>2.48)
+    assert(box.max.y< -1.0 || box.max.x< -6.95 || box.min.x>6.55 || box.min.z>5.78 || box.max.z< -5.91 || (box.max.x< -5.21&&box.min.z>4))
+    if(i<trees.length&&side===-1&&x>-10.4)assert(top>2.48)
     if(side===1)assert(top<1.3)
   }
   assert.equal(sides.size,4)
+  assert(garden.planting.length>trees.length*1.4)
+  assert.deepEqual(garden.planting.slice(0,trees.length),trees)
+  // No trunk geometry should protrude below the canopy.
+  for(const geo of new Set(garden.grove.children.map(m=>m.geometry))){
+    assert(geo.boundingBox.min.y>-5.5)
+  }
   garden.update(camera,true,false,true)
   assert.equal(garden.grove.children[0].material.uniforms.dusk.value,1)
 }

@@ -4,7 +4,7 @@ Explore a furnished apartment from above, switch to a floor plan, or walk throug
 
 The tour follows the first Chinese or English entry in your browser’s language preferences. It uses Simplified Chinese for all Chinese locales and defaults to English if neither language is listed. Changing the language keeps your view, open panels and light settings intact. Both languages’ room, door and light names are encrypted with the model in the online version.
 
-The compass turns with the camera. Its red tip always points north, toward the kitchen windows. The trees are illustrative, with taller crowns on the north side and lower ones close to sill height elsewhere. The floor plan hides the garden.
+The compass turns with the camera. Its red tip always points north, toward the kitchen windows. The trees are illustrative, with taller crowns on the north side and lower ones close to sill height elsewhere. From the fifth floor, overlapping crowns hide the trunks. More distant leaves soften progressively, while nearby window hardware and indoor plants remain sharp. The floor plan hides the garden.
 
 Revision 30 adds two top-hung windows to the second bedroom. Click or tap either pane or its lower handle. The handle turns first, then the bottom edge swings out. Select it again to close. The 18-degree opening is a visual estimate.
 

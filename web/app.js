@@ -446,6 +446,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site}){
    compass(camera)
    garden.update(camera,walk,flat,night)
    reflect(camera,walk,moving,night)
+   if(walk)garden.focus(gl,camera,night)
    passIndex=0
    draw(scene,camera,moving,passIndex)
    if(!moving&&!dirty)finish()
