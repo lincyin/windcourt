@@ -264,6 +264,9 @@ finishes['Gallery']=(.77,0,1.)
 texnames['Packaging']='packaging'
 kind['store34-labels']='Packaging'
 finishes['Packaging']=(.41,.0,1.)
+texnames['Retail']='retail'
+kind['store35-labels']='Retail'
+finishes['Retail']=(.42,.0,1.)
 texnames['Stainless']='hairline'
 texnames['Quartz']='crystal_grain'
 # M0 uses one slab shader. Its tint is shared between all primitives.
@@ -345,7 +348,7 @@ def surface(m):
     if f=='Oak':co=(np.asarray(co)*1.23).clip(0,1)
     if f=='Table':co=[.79,.58,.37]
     if f in ('Textile','Wool','Velvet','Loop','Fur'):co=(np.asarray(co)*1.23).clip(0,1)
-    if f in ('Display','Canvas','Papers','Gallery','Packaging','Folio','BlackBoard'):co=[1,1,1]
+    if f in ('Display','Canvas','Papers','Gallery','Packaging','Retail','Folio','BlackBoard'):co=[1,1,1]
     palette[m]=(mid,f,np.array(co))
     return palette[m]
 
@@ -478,9 +481,9 @@ for obj,c in scene_objs:
             if f in uvset:
                 x,y,z=p.T;dx,dy,dz=hi-lo
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
-                layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Gallery':'Gallery','Packaging':'Packaging','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
+                layer={'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Gallery':'Gallery','Packaging':'Packaging','Retail':'Packaging','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
                 if f=='Oiva':layer='Oiva'
-                if mid in ('maruni-oak','ux-papers','store34-labels'):assert layer in me.uv_layers
+                if mid in ('maruni-oak','ux-papers','store34-labels','store35-labels'):assert layer in me.uv_layers
                 if f in skin_grain:
                     u,v=skin_uv(me,idx,.5*(dx+dz),float(lo[0]*81.7)%1.)
                 elif f=='Leaf':
@@ -552,7 +555,7 @@ for obj,c in scene_objs:
                     u,v=uv[:,0],1.-uv[:,1]
                 # Wrap whole meshes by full mirrored periods. Retain continuous UVs
                 # and exactly represent all samples on a binary sub-texel grid.
-                step=32768 if f in ('Floor','Papers','Packaging','Folio') else 8192
+                step=32768 if f in ('Floor','Papers','Packaging','Retail','Folio') else 8192
                 arr[:,9]=np.rint((u-2*math.floor(u.min()*.5))*step)/step
                 arr[:,10]=np.rint((v-2*math.floor(v.min()*.5))*step)/step
             if f=='Floor':
@@ -651,6 +654,8 @@ def pattern(style):
     if style=='pond':
         packed=bpy.data.images['Summer pond 34'].packed_file.data
         return encode(np.asarray(Image.open(io.BytesIO(packed)).convert('RGB')),96)
+    if style=='retail':
+        return bytes(bpy.data.images['Box fronts 35'].packed_file.data)
     if style=='packaging':
         return bytes(bpy.data.images['Household labels 34'].packed_file.data)
     if style in ('linen-glow','opal-glow','ash'):
