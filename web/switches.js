@@ -2,18 +2,12 @@
 export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightName,location,openPanel,targetsLamp,redraw}){
  const get=id=>document.getElementById(id)
  const panel=get('panel'),button=get('lights'),label=get('zone'),pick=get('pick-zone'),on=get('group-on'),off=get('group-toggle'),body=get('switch-list')
- const values=new Float32Array(128), key='lighting.circuits.1.'
+ const values=new Float32Array(128)
+ // Each page starts from the scene defaults. Day and night keep separate edits until reload.
  const patches=[new Float32Array(128),new Float32Array(128)]
- const ids=lighting.rooms.flat().map(([k])=>k)
+ for(const id of lighting.day)patches[0][id]=1
+ for(const row of lighting.rooms)for(const [id] of row)patches[1][id]=1
  let mode=0,space=1
- for(const i of [0,1]){
-   const preset=patches[i]
-   for(const id of i?ids:lighting.day)preset[id]=1
-   try{
-     const saved=localStorage.getItem(key+i)
-     if(/^[01]{128}$/.test(saved))for(const id of ids)preset[id]=+saved[id]
-   }catch{}
- }
  function paint(){
    const lamps=lighting.rooms[space]
    let count=0
@@ -33,10 +27,9 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
      if(lamps.every(([k])=>values[k]===state))return
      for(const [k] of lamps)patches[mode][k]=state
    }else patches[mode][id]=1-values[id]
-   try{localStorage.setItem(key+mode,patches[mode].join(''))}catch{}
    redraw()
  }
- // A direct click uses the same preset, persistence and redraw as the panel.
+ // A direct click uses the same preset and redraw as the panel.
  function toggleLight(id){
    const index=lighting.rooms.findIndex(row=>row.some(([k])=>id===k))
    if(index<0)return

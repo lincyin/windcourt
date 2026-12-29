@@ -26,6 +26,7 @@ circuits.deck_samples(doc,buf,get,log)
 positions=[];normals=[];albedo=[];rings=[];opaque=[];legacy=[];jobs=[];mobile=[];total=0
 moving=set()
 fixed_diffusers=[]
+solid=[]
 for i in doc['scenes'][0]['nodes']:
  g=doc['nodes'][i];name=g['name']
  for n in g['children']:
@@ -39,6 +40,8 @@ for i in doc['scenes'][0]['nodes']:
   f=get(t['indices']).reshape(-1,3).astype('i')+total
   if name in ('Shell','Roof','Interior','Upper') and 'alphaMode' not in m and mid not in ('Opal','Light','Downlight','FrostedWindow'):
    opaque.append(f)
+   # A long countertop or thin panel still blocks light after refinement.
+   solid.append(np.full(len(f),mid in ('Quartz','Travertine','Corian','Tile','Board','Floor') or name in ('Shell','Roof'),bool))
   if mid.startswith('Fruit') or mid in ('Matte','Satin','Tile','Board','Floor','Travertine','Quartz','Corian','Oak','Gloss','Textile','Acoustic','Velvet','Fur','Loop','Wool','BlackBoard','Table','Earthenware'):rings.append(f)
   if mid=='Floor':c*=.51
   if mid in ('Board','Oak','Table'):c*=.81
@@ -60,7 +63,7 @@ fruit=np.concatenate([p[sl] for _,mid,_,sl in jobs if mid.startswith('Fruit')])
 lower=fruit.min(0)-V([.135,.10,.135]);upper=fruit.max(0)+V([.135,.06,.135])
 fine=np.all((p>=lower)&(p<=upper),axis=1)
 small=fine[tris].all(1)
-tris=tris[ln(np.cross(B-A,C-A))>np.where(small,1.e-9,.000069)]
+tris=tris[ln(np.cross(B-A,C-A))>np.where(small|np.concatenate(solid),1.e-9,.000069)]
 del A,B,C,opaque,positions,normals,albedo,legacy,mobile
 # Share near-identical samples on small geometry. Keep the two sides of
 # thin sheets separated, including parallel finishes only millimetres apart.
@@ -250,12 +253,18 @@ components=circuits.blend(components,index,A,B,w)
 from scipy.spatial import cKDTree
 sel=[]
 for a,mid,g,sl in jobs:
- if mid in ('Floor','Matte','Tile','Satin','Board','Travertine','Quartz') and g in ('Shell','Roof','Upper','Interior'):
+ if mid in ('Floor','Matte','Tile','Satin','Board','Travertine','Quartz','Table','Oak') and not g.startswith('Contents'):
   take=np.flatnonzero(np.max(np.abs(n[sl]),axis=1)>.9999)+sl.start
   sel.extend(take)
 sel=np.asarray(sel,dtype='i')
 plane=np.argmax(abs(n[sel]),axis=1)
-label=(6*np.rint(p[sel,plane]*1800)+plane*2+(n[sel,plane]>0)).astype('i')
+# Never average across unrelated finishes or moving assemblies.
+surface_ids={}
+surface=np.zeros(len(p),'i')
+for _,mid,g,sl in jobs:
+ surface[sl]=surface_ids.setdefault((g,mid),len(surface_ids))
+label=(6*np.rint(p[sel,plane]*1800)+plane*2+(n[sel,plane]>0)).astype('i8')
+label+=surface[sel].astype('i8')*1000000
 allfields=np.column_stack((field,lamp,c))
 order=np.argsort(label)
 for group in np.split(sel[order],np.flatnonzero(np.diff(label[order]))+1):
@@ -270,11 +279,14 @@ for group in np.split(sel[order],np.flatnonzero(np.diff(label[order]))+1):
  val=np.einsum('ik,ikj->ij',weight,allfields[jj])
  field[group]=field[group]*.1+val[:,:6]*.9
  lamp[group]=lamp[group]*.15+val[:,6]*.85
- # Treat the base AO of ceilings and walls conservatively.
+ # Treat the base contact shading conservatively.
  c[group]=c[group]*.25+val[:,7:]*.75
 for a,mid,g,sl in jobs:
- if g in ('Roof','Shell','Upper') and mid in ('Matte','Satin'):
-  get(a['COLOR_0'])[:,:3]=np.clip(np.rint(255*c[sl]),0,255)
+ if g in ('Interior','Roof','Shell','Upper') and mid in ('Matte','Satin','Quartz','Tile','Travertine','Board','Table','Oak'):
+  # Exclude Floor above to retain the narrow plank joint.
+  # Undo the albedo multiplier used only for the diffuse transport solver.
+  scale=.81 if mid in ('Board','Oak','Table') else 1.
+  get(a['COLOR_0'])[:,:3]=np.clip(np.rint((255/scale)*c[sl]),0,255)
 for node in doc['nodes']:
  if node.get('name')=='Roof':
   node['extras']['spots']=[[round(float(x),5)for x in a['p']] for a in spots]

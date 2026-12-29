@@ -1,4 +1,4 @@
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync } from 'node:zlib';
 import { existsSync } from 'node:fs';
 // Build the navigation bitmap from the raw or Meshopt-compressed house.
 // Run with node generate.mjs [input.glb] [rooms.json] from any working directory.
@@ -16,7 +16,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 const raw = path('../export/home.glb');
 const doc = process.argv[2] || existsSync(raw)
   ? await io.read(process.argv[2] || raw)
-  : await io.readBinary(gunzipSync(readFileSync(raw + '.gz')));
+  : await io.readBinary(brotliDecompressSync(readFileSync(raw + '.br')));
 const views = JSON.parse(readFileSync(process.argv[3] || path('../web/rooms.json'), 'utf8'));
 const stations = views.map(([,x,z],i) => ({id:'P'+String(i+1).padStart(2,'0'),x,z}));
 assert.equal(stations.length,15);

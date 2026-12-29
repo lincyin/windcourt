@@ -1,4 +1,4 @@
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync } from 'node:zlib';
 import { existsSync } from 'node:fs';
 // Independent door and route checks. The baked floor map itself ignores all leaves.
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ const {x0,z0,w,h,step}=data;
 const nav=createNav(data);
 const guests=JSON.parse(readFileSync(process.argv[2] || path('../web/rooms.json'),'utf8'));
 const raw=path('../export/home.glb'),io=new NodeIO();
-const doc=existsSync(raw) ? await io.read(raw) : await io.readBinary(gunzipSync(readFileSync(raw+'.gz')));
+const doc=existsSync(raw) ? await io.read(raw) : await io.readBinary(brotliDecompressSync(readFileSync(raw+'.br')));
 const ids=guests.map(([s],i)=>'P'+String(i+1).padStart(2,'0'));
 const idx=(x,z)=>Math.floor((x-x0)/step)+w*Math.floor((z-z0)/step);
 const world=i=>[x0+(i%w+.5)*step,z0+(Math.floor(i/w)+.5)*step];

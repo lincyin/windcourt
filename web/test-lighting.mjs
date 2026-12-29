@@ -128,3 +128,31 @@ for(const [i,[x,y,z]] of roof.spots.entries()){
   assert.equal(select('Matte',x+.018,y,z),i)
   assert.equal(select('Matte',x+.095,y,z),undefined)
 }
+
+// Check both packed worktops in world space. The cut-out used to leave
+// triangles spanning most of the deck, interpolating light across the sink.
+let deckFaces=0, longest=0
+for(const node of root.listNodes()){
+ const mesh=node.getMesh()
+ if(!mesh)continue
+ for(const prim of mesh.listPrimitives()){
+   if(prim.getMaterial()?.getName()!=='Quartz')continue
+   const pos=prim.getAttribute('POSITION'),tri=prim.getIndices().getArray()
+   const M=node.getWorldMatrix()
+   const points=Array.from({length:pos.getCount()},(_,i)=>{
+     const [x,y,z]=pos.getElement(i,[])
+     return [0,1,2].map(k=>M[k]*x+M[k+4]*y+M[k+8]*z+M[k+12])
+   })
+   for(let i=0;i<tri.length;i+=3){
+     const corners=[points[tri[i]],points[tri[i+1]],points[tri[i+2]]]
+     if(!corners.every(([,y])=>Math.abs(y-.85)<.0005))continue
+     deckFaces++
+     corners.forEach(([x,,z],j)=>{
+       const [u,,w]=corners[(j+1)%3]
+       longest=Math.max(longest,Math.hypot(x-u,z-w))
+     })
+   }
+ }
+}
+assert(deckFaces>0&&longest<.08,'Long lighting interpolation span on quartz deck: '+longest)
+console.log('Countertop light sampling spans up to',Math.round(1000*longest),'mm')

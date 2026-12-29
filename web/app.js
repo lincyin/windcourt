@@ -1083,34 +1083,27 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
 
 // Day/night control. Keep the scene and the current camera independent.
 {
- const button=$('#night'), preference='lighting.night'
- let enabled=false
- try{enabled=localStorage.getItem(preference)==='1'}catch{}
- function applyNight(){
-   setNight(enabled)
-   button.setAttribute('aria-pressed',String(enabled))
+ const button=$('#night')
+ function applyNight(value){
+   setNight(value)
+   button.setAttribute('aria-pressed',String(night))
    nightLabel()
-   document.body.classList.toggle('night',enabled)
-   $('meta[name="theme-color"]').content=enabled?'#191b20':'#f2f1ed'
+   document.body.classList.toggle('night',night)
+   $('meta[name="theme-color"]').content=night?'#191b20':'#f2f1ed'
  }
- function toggleNight(){
-   enabled=!enabled
-   applyNight()
-   try{localStorage.setItem(preference,enabled?'1':'0')}catch{}
- }
- function nightLabel(){button.title=t(enabled?'toDay':'toNight')}
+ function nightLabel(){button.title=t(night?'toDay':'toNight')}
  onChange(nightLabel)
- applyNight()
+ applyNight(false)
  button.addEventListener('click',()=>{
    if(!list.hidden)chooser.click()
-   toggleNight()
+   applyNight(!night)
  })
  // N is also available while the browser has the pointer locked.
  window.addEventListener('keydown',e=>{
    if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.code!=='KeyN')return
    if(!document.body.classList.contains('ready'))return
    e.preventDefault()
-   toggleNight()
+   applyNight(!night)
  })
 }
 // End day/night control.

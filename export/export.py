@@ -846,15 +846,25 @@ def acc(a,dtype,dim,positions=False):
 
 from mathutils.bvhtree import BVHTree
 
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import planar
+
 def detail_surface(rows,g,f):
-    # Broad flat geometry needs a few more samples to retain contact shadows.
-    if g in origins or f not in ('Matte','Satin','Oak','Board','BlackBoard','Table','Floor','Travertine','Quartz','Corian','Tile','Earthenware'):return rows
+    if f not in planar.FINISHES or g.startswith('Contents'):return rows
+    moving=g in origins
+    if moving and f not in ('Satin','Board','Matte','Travertine','Oak'):return rows
     tris=rows.reshape(-1,3,rows.shape[1])
     p=tris[:,:,:3]
     a2=np.linalg.norm(np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]),axis=1)
-    ok=(a2>(.0015 if g in ('Shell','Roof') else .009))&(np.abs(tris[:,0,3:6]).max(1)>.995)
+    # A cut-out can leave very long slivers with almost no area. Use an
+    # edge budget on visible panels as well as the ordinary area criterion.
+    stone=f in ('Quartz','Travertine','Corian')
+    limit=.072 if f=='Quartz' else .113 if stone else .16 if moving else .118 if f=='Floor' else .119 if g in ('Roof','Shell') else .134
+    maxedge=.072 if f=='Quartz' else .135 if stone else .16 if moving else .19
+    ok=(a2>(.0001 if stone else .00062))&(np.abs(tris[:,0,3:6]).max(1)>.995)
+    if f=='Quartz':ok=a2>1.e-9
     if f=='Floor':ok&=tris[:,0,4]>.5
-    if g=='Roof':ok&=tris[:,0,4]<-.5
+    if g=='Roof':ok&=tris[:,0,4]<.5
     if g=='Shell':ok&=p[:,:,1].max(1)>-.02
     more=tris[ok]
     if not len(more):return rows
@@ -863,10 +873,9 @@ def detail_surface(rows,g,f):
         e=more[:,:,:3]-np.roll(more[:,:,:3],-1,axis=1)
         lensq=np.sum(e*e,axis=-1)
         a2=np.linalg.norm(np.cross(e[:,0,:],e[:,1,:]),axis=1)
-        limit=.118 if f=='Floor' else .119 if g in ('Roof','Shell') else .134
-        keep=(lensq.max(1)<limit**2)
-        if g not in ('Roof','Shell'):keep|=a2<(.005 if f=='Floor' else .006)
-        else:keep|=(a2<.0005)
+        longest=lensq.max(1)
+        small=a2<(.0005 if g in ('Roof','Shell') else .005 if f=='Floor' else .006)
+        keep=(longest<limit**2)|(small&(longest<maxedge**2))
         parts.append(more[keep]);more=more[~keep]
         if not len(more):break
         k=lensq[~keep].argmax(1)
@@ -1134,6 +1143,9 @@ for g,mats in sorted(groups.items()):
         norm=v[:,3:6];lens=np.linalg.norm(norm,axis=1)
         norm[lens<1e-6]=[0,1,0]
         norm/=np.linalg.norm(norm,axis=1,keepdims=True)
+        if f in planar.FINISHES and not g.startswith('Contents'):
+            swaps=planar.balance(v,faces)
+            if swaps:print('PLANAR',g,f,swaps,len(faces),flush=True)
         ambient(v,g,f,faces)
         if f=='Desktop':
             assert len(v)==321*181 and len(faces)==320*180*2
