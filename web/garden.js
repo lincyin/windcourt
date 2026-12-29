@@ -235,14 +235,14 @@ export function makeGarden(scene,trees,compact){
         vec4 world=modelMatrix*vec4(position,1.);
         float dist=length(cameraPosition-world.xyz);
         focus=smoothstep(2.4,12.6,dist);
-        float haze=mix(.005+.25*smoothstep(4.2,22.,dist),.32+.68*(1.-smoothstep(-2.65,-.35,world.y)),overview);
+        float haze=.005+.19*smoothstep(4.2,22.,dist);
         float elevation=clamp(1.+position.y*.22,.24,1.);
         vec3 c=mix(color*mix(.64,1.36,elevation),color*vec3(.021,.054,.133)+vec3(.003,.007,.015),dusk);
         c*=mix(.31,1.,smoothstep(-7.,-.3,world.y));
         vec3 air=mix(vec3(1.41,1.62,1.75),vec3(.042,.073,.13),dusk);
-        float side=dot(cameraPosition.xz/max(.0001,length(cameraPosition.xz)),normalize(modelMatrix[3].xz));
-        haze=mix(haze,1.,overview*smoothstep(-.24,.10,side));
-        leaf=mix(c,mix(air,horizon,overview),haze);
+
+
+        leaf=mix(mix(c,air,haze),c*.86+mix(vec3(.045,.052,.052),vec3(.001,.002,.004),dusk),overview);
         gl_Position=projectionMatrix*viewMatrix*world;
       }`,
     fragmentShader:`
@@ -318,6 +318,7 @@ export function makeGarden(scene,trees,compact){
   const woods=distantCrowns(compact,material.uniforms.dusk)
   const outside=new T.Scene(),canopy=grove.clone(),skyCopy=sky.clone()
   const distant=woods.clone(),openings=portals()
+  skyCopy.scale.setScalar(48);sky.scale.setScalar(48)
   outside.add(canopy,skyCopy,distant)
   for(const tree of [...woods.children,...distant.children]){
     tree.intersectsFrustum=tree.parent===distant?()=>openings.includes(tree.geometry.boundingBox):f=>f.intersectsBox(tree.geometry.boundingBox)
@@ -399,6 +400,8 @@ export function makeGarden(scene,trees,compact){
     if(!reuse){
       target.setSize(w,h)
       capture.copy(camera,false)
+      capture.far=1550;capture.near=.10
+      capture.updateProjectionMatrix()
       lens.copy(camera.projectionMatrix)
       // Only widen the view while turning. Take a fresh full-resolution
       // exposure on translation, relighting, resize and at rest.
@@ -430,7 +433,7 @@ export function makeGarden(scene,trees,compact){
     grove.visible=sky.visible=woods.visible=false
     plate.visible=exposed
   }
-  return {grove,woods,planting,focus,update(camera,walk,flat,night){
+  return {grove,woods,planting,focus,outside,update(camera,walk,flat,night){
     plate.visible=false
     woods.visible=walk&&!flat
     sky.visible=walk

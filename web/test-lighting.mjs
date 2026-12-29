@@ -1,5 +1,6 @@
 import {readHouse} from './scene.mjs'
 import {createNav} from './nav.js'
+import {homeLighting} from './switches.js'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 const read = name=>JSON.parse(fs.readFileSync(new URL('./'+name+'.json',import.meta.url)))
@@ -55,6 +56,46 @@ assert.equal(wanted.size,controls.length)
 assert(controls.every(x=>Number.isInteger(x)&&x>=0&&x<128))
 assert([...day,...coves,...Object.values(aliases)].every(x=>wanted.has(x)))
 assert(Object.keys(aliases).every(x=>!wanted.has(+x)))
+// Scene changes must use installed switches, remain independent between day
+// and night and preserve the user's manual mix until the page is reloaded.
+{
+  const start=()=>homeLighting({day,rooms:lamps})
+  const home=start()
+  const lit=values=>new Set(Array.from(values.keys()).filter(i=>values[i]))
+  const [sun,moon]=home.patches
+  assert.deepEqual(lit(sun),new Set(day))
+  assert.deepEqual(lit(moon),wanted)
+  assert.equal(home.apply(0,null),false)
+  sun[0]=1
+  home.manual(0)
+  const manual=sun.slice()
+  for(const [key,required] of Object.entries({
+    arrive:[0,115,81,79],dine:[17,18,19,117],read:[59,116,122,36],nightPath:[111,112,99]
+  })){
+    assert(home.apply(0,key))
+    assert.equal(home.selected[0],key)
+    assert([...lit(sun)].every(i=>wanted.has(i)))
+    assert(required.every(i=>sun[i]===1))
+    assert.deepEqual(lit(moon),wanted)
+  }
+  assert([...lit(sun)].every(i=>day.includes(i)),'Night path uses indirect lighting only')
+  home.apply(1,'read')
+  const reading=moon.slice()
+  home.apply(0,'nightPath')
+  assert.deepEqual(sun,manual)
+  assert.deepEqual(moon,reading)
+  moon[59]=0
+  home.manual(1)
+  assert.equal(home.selected[1],null)
+  assert.equal(moon[116],1)
+  assert.deepEqual(lit(start().patches[1]),wanted)
+  home.apply(0,null)
+  assert(home.isDefault(0))
+  assert(!home.isDefault(1))
+  home.apply(1,null)
+  assert(home.isDefault(1))
+  assert.deepEqual(lit(moon),wanted)
+}
 const roof=root.listNodes().find(n=>n.getName()==='Roof').getExtras()
 assert.equal(coves.length,roof.coves.length)
 const affected=new Set(),diffusers=new Set()

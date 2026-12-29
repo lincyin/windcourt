@@ -1,12 +1,60 @@
-// Only the binary scene contains the zone boundaries, lamp names and wiring.
+// Each scene is a whole-home set of actual switches. The sky stays independent.
+const scenes={
+  // Entry and shoe shelf, indirect living-room light, island and coffee nook.
+  arrive:[0,3,115,81,82,116,55,79,56,117],
+  // All three table and island spots, task lighting and a dimmer perimeter.
+  dine:[17,18,19,58,100,117,8,9,10,79,101,104,82,115],
+  // The desk, bookcase, reading lamps, bedsides and circulation.
+  read:[36,109,108,107,106,105,59,122,20,116,118,61,80,110,55,115],
+  // Low indirect light between both bedrooms and their bathrooms.
+  nightPath:[84,111,115,55,79,99,112]
+}
+export function homeLighting({day,rooms}){
+ const mask=ids=>{
+   const values=new Float32Array(128)
+   for(const id of ids)values[id]=1
+   return values
+ }
+ const presets=Object.fromEntries(Object.entries(scenes).map(([key,ids])=>[key,mask(ids)]))
+ const defaults=[mask(day),mask(rooms.flat().map(([id])=>id))]
+ const patches=defaults.map(d=>d.slice()),selected=[null,null],previous=[null,null]
+ const isDefault=mode=>patches[mode].every((v,i)=>v===defaults[mode][i])
+ function manual(mode){
+   selected[mode]=previous[mode]=null
+ }
+ function apply(mode,key){
+   if(key==null){
+     if(isDefault(mode)&&!selected[mode])return false
+     patches[mode].set(defaults[mode])
+     manual(mode)
+   }else if(selected[mode]===key){
+     // Tapping the current scene again restores the last manual arrangement.
+     patches[mode].set(previous[mode])
+     manual(mode)
+   }else{
+     previous[mode]??=patches[mode].slice()
+     patches[mode].set(presets[key])
+     selected[mode]=key
+   }
+   return true
+ }
+ return {patches,selected,isDefault,manual,apply}
+}
+
 export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightName,location,openPanel,targetsLamp,redraw}){
  const get=id=>document.getElementById(id)
  const panel=get('panel'),button=get('lights'),label=get('zone'),pick=get('pick-zone'),on=get('group-on'),off=get('group-toggle'),body=get('switch-list')
  const values=new Float32Array(128)
  // Each page starts from the scene defaults. Day and night keep separate edits until reload.
- const patches=[new Float32Array(128),new Float32Array(128)]
- for(const id of lighting.day)patches[0][id]=1
- for(const row of lighting.rooms)for(const [id] of row)patches[1][id]=1
+ const home=homeLighting(lighting),{patches}=home
+ const choices=get('scene-buttons'),reset=get('scene-reset')
+ for(const key of Object.keys(scenes)){
+   const b=document.createElement('button')
+   b.type='button';b.dataset.scene=key
+   b.onclick=()=>{if(home.apply(mode,key))redraw()}
+   choices.append(b)
+ }
+ reset.onclick=()=>{if(home.apply(mode,null))redraw()}
  let mode=0,space=1
  function paint(){
    const lamps=lighting.rooms[space]
@@ -20,6 +68,15 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
    on.setAttribute('aria-label',t('turnOn',roomName(space)))
    off.setAttribute('aria-label',t('turnOff',roomName(space)))
    get('lit-count').textContent=count+' / '+lamps.length
+   get('scene-title').textContent=t(mode?'scenesNight':'scenesDay')
+   reset.setAttribute('aria-disabled',String(home.isDefault(mode)))
+   for(const b of choices.children){
+     const key=b.dataset.scene,active=home.selected[mode]===key
+     b.textContent=t(key)
+     b.setAttribute('aria-pressed',String(active))
+     b.title=t(active?'undoScene':key+'Tip')
+     b.setAttribute('aria-description',b.title)
+   }
  }
  function change(id,state){
    const lamps=lighting.rooms[space]
@@ -27,6 +84,7 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
      if(lamps.every(([k])=>values[k]===state))return
      for(const [k] of lamps)patches[mode][k]=state
    }else patches[mode][id]=1-values[id]
+   home.manual(mode)
    redraw()
  }
  // A direct click uses the same preset and redraw as the panel.

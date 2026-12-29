@@ -167,3 +167,45 @@ eye.updateMatrixWorld()
 assert.equal(openings.update(eye),0)
 assert.equal(openings.restrict(image),false)
 assert.equal(image.scissorTest,false)
+
+// The district is a self-contained local mesh. No location lookups are made.
+const district=JSON.parse(fs.readFileSync('district.json'))
+assert.match(district.credit,/OpenStreetMap.*ODbL/)
+for(const [k,list] of Object.entries({roads:district.roads,blocks:district.blocks,land:district.land})){
+  assert(list.length)
+  for(const feature of list){
+    const poly=feature.at(-1)
+    assert.equal(poly.length%2,0)
+    assert(poly.length>=(k==='roads'?4:6)&&poly.every(Number.isFinite))
+    assert(feature[0]>0)
+  }
+}
+assert(district.home.length>=8&&district.home.every(Number.isFinite))
+const {approach}=await import('./flight.js')
+const flyScene=new T.Scene(),orbit=new T.PerspectiveCamera(39,1.4,.12,2100)
+const target=new T.Vector3(0,1,0)
+orbit.position.set(-5,18,11)
+orbit.lookAt(target)
+const previousDoc=globalThis.document
+try{
+  globalThis.document={body:{classList:{add(){},remove(){}}}}
+  const flight=approach(flyScene,orbit,target,()=>{})
+  flight.start()
+  let last=Infinity
+  for(let i=0;i<=410;i++){
+    const lens=flight.step(i*16,i>120),dist=lens.position.distanceTo(target)
+    if(!i)assert(lens.position.y>450)
+    assert(dist<=last+.00001)
+    assert(lens.position.y>12)
+    assert(lens.getWorldDirection(new T.Vector3()).dot(target.clone().sub(lens.position).normalize())>.99999)
+    last=dist
+  }
+  assert(!flight.active)
+  assert.equal(flight.step(7000,false),orbit)
+  flight.start();flight.end()
+  assert(!flight.active&&flyScene.children.every(o=>!o.visible))
+}finally{
+  if(previousDoc)globalThis.document=previousDoc
+  else delete globalThis.document
+}
+console.log('Local district, smooth arrival, restart and skip passed.')

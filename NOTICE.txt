@@ -66,3 +66,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Local map geometry © OpenStreetMap contributors, ODbL 1.0. Building heights and architectural details include estimates.
+https://www.openstreetmap.org/copyright
+https://github.com/lincyin/windcourt/blob/main/web/district.json

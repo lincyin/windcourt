@@ -30,6 +30,7 @@ const notices=['three/LICENSE','meshoptimizer/LICENSE.md'].map(path=>fs.readFile
 // Three ships the MIT-licensed fflate module with a link to its license.
 if(site)notices.push('fflate (https://github.com/101arrowz/fflate)\n'+
   notices[1].replace(/^Copyright .*$/m,'Copyright (c) 2020 Arjun Barrett'))
+notices.push('Local map geometry © OpenStreetMap contributors, ODbL 1.0. Building heights and architectural details include estimates.\nhttps://www.openstreetmap.org/copyright\nhttps://github.com/lincyin/windcourt/blob/main/web/district.json')
 fs.writeFileSync(dst+'NOTICE.txt',notices.join('\n\n'))
 if(site){
  // Leave only the currently referenced packet in the generated Pages directory.

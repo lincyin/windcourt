@@ -69,8 +69,13 @@ export async function loadPacket(onProgress){
     await readEmbedded(asset.textContent,append)
     asset.remove()
   }else{
-    const response=await fetch(PACKET,{credentials:'omit',referrerPolicy:'no-referrer'})
-    await readResponse(response,append)
+    try{
+      const response=await fetch(PACKET,{credentials:'omit',referrerPolicy:'no-referrer'})
+      await readResponse(response,append)
+    }catch{
+      // Network errors can also arrive after the response headers.
+      throw 'download'
+    }
   }
   if(offset!==info.length+model.length || new DataView(info.buffer).getUint32(0,true)!==info.length-4)throw 'download'
   const cfg=JSON.parse(new TextDecoder().decode(info.subarray(4)))
