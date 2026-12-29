@@ -8,7 +8,7 @@ import {localize} from './language.js'
 import {lightingPanel} from './switches.js'
 import {lampCircuit} from './lamps.js'
 import {makeMirrors} from './mirrors.js'
-import {motionBudget} from './sampling.js'
+import {motionBudget,lookActive} from './sampling.js'
 import {ambient} from './light.js'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -853,7 +853,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    if(!anchor||angle!==anchor.angle){anchor={h,v,angle};return}
    const dh=Math.atan2(Math.sin(h-anchor.h),Math.cos(h-anchor.h)),dv=v-anchor.v
    if(Math.abs(dh)>.8||Math.abs(dv)>.8){anchor={h,v,angle};return}
-   if(Math.hypot(dh,dv)<.0016)return
+   // Reject stationary hand tremor without losing slow turns. Compare
+   // against the last applied pose, never the previous sensor event.
+   const now=performance.now()
+   if(!lookActive(anchor,Math.hypot(dh,dv),now))return
    const a=reduce?1:.52
    anchor.h+=dh*a;anchor.v+=dv*a
    if(Math.abs(v)<1.49)yaw+=dh*a

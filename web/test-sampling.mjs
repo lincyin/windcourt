@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {coverage,coverageBudget,stillPattern,occlusionSample} from './sampling.js'
+import {motionScale,lookActive,coverage,coverageBudget,stillPattern,occlusionSample} from './sampling.js'
 
 for(const [small,pixels,count] of [[true,800000,9],[false,4200000,9],[false,1900000,13]]){
   const points=stillPattern(small,pixels)
@@ -51,3 +51,20 @@ for(let i=0;i<12;i++){
   assert.equal(budget(true,160),1)
 }
 console.log('Motion response, hysteresis and full resolution stills verified')
+assert.equal(run(48,34),.70)
+assert.equal(budget(false,1600),1)
+assert.equal(run(12,16),1)
+
+for(const dpr of [1,1.125,1.5,2,2.5,3]){
+  assert.equal(motionScale(1,dpr),1)
+  assert.equal(motionScale(.84,dpr),1)
+  const scale=motionScale(.70,dpr)
+  assert(scale>=.84 && scale<=1 && scale*dpr>=1)
+}
+const pose={}
+for(let i=0;i<120;i++)assert(!lookActive(pose,.0021*Math.abs(Math.sin(.4*i)),16*i))
+assert(lookActive(pose,.005,2000))
+assert(lookActive(pose,.0021,2070))
+assert(!lookActive(pose,.0021,2120))
+assert(lookActive(pose,.005,2150))
+console.log('Motion resolution and inertial input noise floor verified')

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {stillPattern,coverage,coverageBudget,occlusionSample} from './sampling.js'
+import {motionScale,stillPattern,coverage,coverageBudget,occlusionSample} from './sampling.js'
 
 // Detect a stair step from the cross gradient in perceptual luminance.
 // Filter along the edge tangent only. Aligned lines, fine symmetrical
@@ -213,12 +213,15 @@ export function ambient(gl,small,shadowPhase){
       if(any(isnan(rgb))||any(isinf(rgb)))rgb=mean;
       float dev=length(rgb-mean)/(length(mean)+.028);
       float coherence=length(range)/(length(mean)+.028);
-      rgb=mix(rgb,mean,smoothstep(.12,.65,dev)*(1.-smoothstep(.07,.49,coherence)));
+      // A single motion sample can contain a real, thin line. Do not
+      // average away dark seams or text as if they were HDR hot pixels.
+      float reject=motionAA>0.?smoothstep(.88,2.8,dev)*step(.0,dot(rgb-mean,vec3(.23,.68,.09))):smoothstep(.12,.65,dev);
+      rgb=mix(rgb,mean,reject*(1.-smoothstep(.07,.49,coherence)));
       if(motionAA>0.){
         rgb=resolveEdge(image,uvv,1./size,rgb,x,y,z,w,motionAA);
         // Recover the small amount of contrast lost when resampling a
         // moving view. Local bounds prevent ringing around bright edges.
-        float gain=detail/(1.+6.*length(range));
+        float gain=detail/(1.+3.*length(range));
         rgb=clamp(rgb+gain*(rgb-mean),min(lo,rgb),max(hi,rgb));
       }
       float bright=dot(rgb,vec3(.23,.68,.09));
@@ -242,28 +245,30 @@ export function ambient(gl,small,shadowPhase){
      const samples=stillPattern(small,shape.x*shape.y)
      const dpr=gl.getPixelRatio()
      const nativeCoverage=coverageBudget(limits,small,true,shape.x*shape.y)
-     const scale=moving?quality*(nativeCoverage?1:Math.min(1,Math.max(small?.84:.88,1.16/dpr))):
+     const scale=moving?motionScale(quality,dpr):
        small?1:Math.max(1,Math.min(2.0/dpr,Math.sqrt(4200000/(shape.x*shape.y))))
      size.copy(shape).multiplyScalar(Math.min(scale,limit/Math.max(shape.x,shape.y))).round()
      size.x=Math.max(1,size.x);size.y=Math.max(1,size.y)
-     const msaa=moving?(quality<.8?0:nativeCoverage)
+     const msaa=moving?(quality<1?0:nativeCoverage)
        :dpr>=1.55?0:coverageBudget(limits,small,false,size.x*size.y)
      if(target.samples!==msaa){
        target.dispose()
        target.samples=msaa
      }
-     composite.uniforms.motionAA.value=moving?(msaa?.57:.83):0
+     composite.uniforms.motionAA.value=moving?(msaa?.32:.54):0
      if(typeof DEBUG!=='undefined'&&DEBUG)draw.stats={moving,msaa,width:size.x,height:size.y}
      target.setSize(size.x,size.y)
-     const contactScale=moving&&size.x*size.y>750000?.72:1
+     // Keep the colour pass sharp. Spend fewer samples on soft shadows
+     // before reducing resolution, especially on high-density displays.
+     const contactScale=moving&&size.x*size.y>750000?(quality<1?.50:.61):1
      shadow.setSize(Math.ceil(size.x*contactScale),Math.ceil(size.y*contactScale))
-     composite.uniforms.detail.value=scale<1?.37:.14
+     composite.uniforms.detail.value=scale<1?.59:.28
      material.uniforms.zbuf.value=target.depthTexture
      composite.uniforms.image.value=target.texture
      composite.uniforms.shadow.value=shadow.texture
      const u=material.uniforms
      draw.samples=samples.length
-     u.taps.value=moving?(small||quality<1?10:13):(small?16:25)
+     u.taps.value=moving?(quality<1?8:small?10:12):(small?16:25)
      const {angle,radial}=occlusionSample(index,samples.length)
      u.rotation.value=angle
      u.radial.value=radial

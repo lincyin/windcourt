@@ -54,6 +54,8 @@ export function motionBudget(){
   const levels=[1,.84,.70]
   let tier=0,seen=0,late=0,clean=0
   return (continuous,elapsed)=>{
+    // Let the next session start fresh after a long idle period.
+    if(!continuous&&elapsed>1500)tier=0
     if(!continuous||elapsed<=0||elapsed>110){
       seen=late=clean=0
       return 1
@@ -73,4 +75,19 @@ export function motionBudget(){
     }
     return levels[tier]
   }
+}
+
+// The first adaptation removes coverage and some contact-shadow taps.
+// Only sustained pressure can reduce the scene target. Never multiply
+// that adjustment by an unrelated screen-density reduction.
+export function motionScale(quality,dpr){
+  if(quality>=.84)return 1
+  return Math.max(.84,Math.min(1,1/dpr))
+}
+
+export function lookActive(anchor,delta,now){
+  // Only deliberate movement can extend this short tracking window.
+  // A stationary device should be able to converge its still samples.
+  if(delta>=.0046)anchor.trackingUntil=now+95
+  return delta>=(now<(anchor.trackingUntil??0) ? .0016 : .0046)
 }
