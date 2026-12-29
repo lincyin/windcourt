@@ -280,6 +280,9 @@ for key,code in diffusers.items():
 
 texnames.update(Folio='folio',BlackBoard='blackwood')
 texnames['Papers']='papers'
+kind['perforated44']='Grille'
+texnames['Grille']='screen44'
+finishes['Grille']=(.35,.12,1.)
 gallery={'GalleryFlowers':'01-Anemones','GallerySails':'02-Sails','GalleryOrchard':'03-Orchard'}
 for i,key in enumerate(gallery):
     kind['gallery34-'+str(i)]=key
@@ -510,6 +513,9 @@ for obj,c in scene_objs:
                 hor=np.where(np.abs(n[:,0])>.65,z,x)
                 layer='Gallery' if f in gallery else {'Folio':'Folio','BlackBoard':'EGGER 08','Papers':'Paper','Packaging':'Packaging','Retail':'Packaging','Supplies':'Packaging','Wrapper':'Packaging','Floor':'PowerDekor','Board':'EGGER 08','Oak':'Dimensioned UV','Travertine':'Dimensioned UV','Table':'Dimensioned UV'}.get(f)
                 if f=='Oiva':layer='Oiva'
+                if f=='Grille':
+                    layer='Grille'
+                    assert layer in me.uv_layers
                 if mid in ('maruni-oak','ux-papers','store34-labels','store35-labels'):assert layer in me.uv_layers
                 if f in skin_grain:
                     u,v=skin_uv(me,idx,.5*(dx+dz),float(lo[0]*81.7)%1.)
@@ -678,6 +684,9 @@ def skin_maps(key):
     return encode((normal+1.)*127.5,96),encode(tint*255.,94)
 
 def pattern(style):
+    if style=='screen44':
+        packed=bpy.data.images['Powder mesh 44'].packed_file.data
+        return encode(np.asarray(Image.open(io.BytesIO(packed)).convert('RGB')),98)
     if style=='stock39':
         return bytes(bpy.data.images['Stock 39'].packed_file.data)
     if style=='wrap39':
