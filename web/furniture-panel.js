@@ -5,7 +5,7 @@ import {placementMark} from './mark.js'
 const words={
  library:['家具库','Furniture'],done:['完成','Done'],room:['定位到房间','Focus room'],allRooms:['全屋','All rooms'],
  seat:['椅子','Chairs'],bag:['豆袋','Beanbags'],bedside:['床头柜','Bedside'],lamp:['落地灯','Lights'],plant:['盆栽','Plants'],
- source:['选品来源','Collection'],all:['全部','All'],selection:['Apple 选品','Apple picks'],ikea:['IKEA','IKEA'],home:['现有家具','At home'],
+ source:['选品来源','Collection'],all:['全部','All'],selection:['Apple 选品','Apple picks'],design:['设计精选','Design picks'],ikea:['IKEA','IKEA'],home:['现有家具','At home'],
  undo:['撤销','Undo'],redo:['重做','Redo'],reset:['恢复原布局','Reset layout'],restore:['恢复','Reset'],confirm:['恢复原始布置？','Reset layout?'],
  turn:['顺时针旋转 15°','Rotate right 15°'],left:['逆时针旋转 15°','Rotate left 15°'],
  replace:['替换','Replace'],move:['移动','Move'],duplicate:['复制','Duplicate'],remove:['移除','Remove'],dismiss:['取消选择','Deselect'],
@@ -48,7 +48,7 @@ const path={
 const icon=key=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path[key]+'"/></svg>'
 const btn=(key,glyph=true,label=false)=>'<button type="button" id="f-'+key+'" data-tool="'+key+'">'+(glyph?icon(key):'')+(label?'<span class="caption"></span>':'')+'</button>'
 const rule='<span aria-hidden="true" class="f-divider"></span>'
-const modes=['all','ikea','selection','home']
+const modes=['all','ikea','selection','design','home']
 const frame={
   1:[2.15,-2.29,4.7,4.05,-.26],2:[5.4,-2.58,3.6,4.8,.28],3:[1.83,.22,5.18,3.48,-.25],
   4:[-.98,-1.48,3.8,3.8,-.2],5:[-3.67,-1.63,3.54,3.19,.19],6:[-4.36,-4.55,4.52,4.15,.31],
@@ -151,7 +151,7 @@ export function furniturePanel({furniture:f,scene,canvas,controls,onChange,roomN
        const span=document.createElement('span')
        span.className='f-'+css;span.textContent=value;card.append(span)
      }
-     card.title=[item.brand,name(item),measure(item)].join(' · ')
+     card.title=[item.brand,item.model||name(item),measure(item)].join(' · ')
      card.setAttribute('aria-label',card.title)
      return card
    }))

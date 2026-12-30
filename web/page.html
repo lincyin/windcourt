@@ -137,39 +137,30 @@ body.night #switch-list [aria-checked=true] i:before{background:#392d1d}
  :lang(en) #rooms{grid-template-columns:repeat(2,minmax(0,1fr))}
  :lang(en) #panel header{margin-inline:0}
 }
-#compass{pointer-events:none;position:absolute;top:max(20px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));width:74px;aspect-ratio:1;border-radius:50%;background:rgba(255,255,253,.90);box-shadow:0 2px 8px #24190910,0 0 0 1px #30261612;color:#423f39;--heading:0rad;--north:#b04430;opacity:0}
-body.ready #compass{opacity:1}
-body.night #compass{background:#222326e8;color:#eeece7;--north:#ff957c;box-shadow:0 0 0 1px #ffffff2b}
-#compass>div{position:absolute;inset:0;transform:rotate(var(--heading))}
-#compass span{position:absolute;width:20px;height:20px;top:calc(50% - 10px);left:calc(50% - 10px);font:550 10.5px/20px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;text-align:center;transform:rotate(calc(-1 * var(--heading)))}
-#compass span:nth-of-type(1){top:calc(14% - 10px);font-weight:700;color:var(--north)}
-#compass span:nth-of-type(2){left:calc(86% - 10px)}
-#compass span:nth-of-type(3){top:calc(86% - 10px)}
-#compass span:nth-of-type(4){left:calc(14% - 10px)}
-#compass svg{display:block;width:100%;height:100%}
-@media(max-width:540px),(max-height:520px){#compass{width:61px;right:max(13px,env(safe-area-inset-right));top:max(13px,env(safe-area-inset-top))}#compass span{font-size:9.5px}}
+
 #retry{margin:16px auto 0;padding:0 22px;background:#32332f;color:#fff}
 @media(hover:hover) and (pointer:fine){#retry:hover{background:#4c4e46}}
 #rooms button:focus-visible{outline-offset:-2px}
 #waypoint{position:absolute;inset:0 auto auto 0;width:32px;height:32px;border:2px solid white;border-radius:50%;background:#332b2024;box-shadow:0 1px 4px #251d1470,inset 0 1px 3px #251d1459;pointer-events:none}
 #waypoint:after{content:'';position:absolute;inset:10px;background:white;border-radius:50%;box-shadow:0 1px 3px #251d1466}
-#compass{pointer-events:auto;height:auto;padding:0;border:0;cursor:pointer;touch-action:manipulation}
 #map-credit{position:absolute;bottom:0;left:0;padding:6px 9px calc(5px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));border-radius:0 7px 0 0;color:#373d3d;background:#fffef0c9;font-size:10px;line-height:1.18;text-decoration:none}
 body:not(.ready) #map-credit{display:none}body.night #map-credit{background:#191a22ba;color:#f5f5f5}
 @media(max-width:690px){#map-credit{padding-top:2px;padding-bottom:max(1px,env(safe-area-inset-bottom));font-size:9px}}
 @media(hover:hover){#map-credit:hover{text-decoration:underline}}
 body.approach canvas{cursor:pointer}
-#view-tools{position:absolute;z-index:1;top:calc(max(20px,env(safe-area-inset-top)) + 84px);right:calc(max(20px,env(safe-area-inset-right)) + 15px);display:grid;gap:8px}
+#view-tools{position:absolute;z-index:1;top:max(20px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));display:grid;gap:8px}
 #view-tools button{width:44px;color:#423f39;background:#fffffdef;box-shadow:0 2px 8px #24190910,0 0 0 1px #30261612;padding:0}
 #view-tools svg{width:22px;height:22px;stroke-width:1.65}
 #fullscreen[data-active=false] .contract,#fullscreen[data-active=true] .expand{display:none}
 body.night #view-tools button{background:#222326e8;color:#eeece7;box-shadow:0 0 0 1px #ffffff2b}
-body:not(.ready) #view-tools,body:not(.ready) #compass,body.looking #view-tools{visibility:hidden}
-@media(max-width:540px),(max-height:520px){#view-tools{top:calc(max(13px,env(safe-area-inset-top)) + 70px);right:calc(max(13px,env(safe-area-inset-right)) + 8.5px)}}
-@media(max-height:316px){#view-tools{top:calc(max(13px,env(safe-area-inset-top)) + 8.5px);right:calc(max(13px,env(safe-area-inset-right)) + 70px);grid-auto-flow:column}}
+body:not(.ready) #view-tools,body.looking #view-tools button:not(#compass){visibility:hidden}
+#view-tools #compass svg{width:44px;height:44px;stroke:none;--north:#c0442e;--hub:#fffffd}
+body.night #view-tools #compass svg{--north:#ff866c;--hub:#252528}
+@media(max-width:540px),(max-height:520px){#view-tools{top:max(13px,env(safe-area-inset-top));right:max(13px,env(safe-area-inset-right))}}
+@media(max-height:316px){#view-tools{grid-auto-flow:column}}
 @media(hover:hover){body:not(.night) #view-tools button:hover{background:#fff}body.night #view-tools button:hover{background:#38393d}}
 #view-tools button:active svg{opacity:.58}
-#view-tools button:focus-visible,#compass:focus-visible{outline:2px solid #648ecc;outline-offset:3px}
+#view-tools button:focus-visible{outline:2px solid #648ecc;outline-offset:3px}
 </style></head>
 <body>
 <canvas data-label="canvas" tabindex="0" aria-keyshortcuts="F"></canvas>
@@ -178,13 +169,15 @@ body:not(.ready) #view-tools,body:not(.ready) #compass,body.looking #view-tools{
   <div class="readout"><span id="stage" data-text="loading">Loading model</span><span id="percent">0%</span></div>
   <span class="track"><span id="amount"></span></span>
 </div>
-<button type="button" id="compass"><div aria-hidden="true">
-<svg viewBox="0 0 74 74"><circle cx="37" cy="37" r="26.5" stroke="currentColor" stroke-opacity=".38" stroke-width="1.35" stroke-linecap="round" stroke-dasharray="0.12 41.506" transform="rotate(45 37 37)" fill="none"/>
-<path fill="currentColor" opacity=".5" d="M32.6 37 37 55 41.4 37 37 39Z"/>
-<path fill="var(--north)" d="M32.6 37 37 19 41.4 37 37 35Z"/>
-<circle fill="currentColor" cx="37" cy="37" r="1.5"/></svg><span></span><span></span><span></span><span></span>
-</div></button>
 <div id="view-tools">
+<button type="button" id="compass">
+<svg aria-hidden="true" viewBox="0 0 44 44">
+<ellipse cx="22" cy="22" rx="14.25" ry="14.25" stroke="currentColor" stroke-width="1.1" opacity=".27"/>
+<path stroke="currentColor" stroke-width="1.45" opacity=".6"/>
+<path fill="var(--north)"/><path fill="currentColor" opacity=".87"/>
+<path fill="#180d0a" opacity=".22"/>
+<circle cx="22" cy="22" r="1.32" fill="var(--hub)"/>
+</svg></button>
 <button type="button" id="recenter" aria-keyshortcuts="Home" data-label="center" data-tip="centerTip">
 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><path d="M6.45 11.45 12 6.8l5.55 4.65m-9.88-.65v5.94h8.66V10.8M12 14v2.6"/></svg></button>
 <button type="button" id="fullscreen" aria-keyshortcuts="Shift+F" hidden>

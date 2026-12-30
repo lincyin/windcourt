@@ -1,6 +1,7 @@
 // Product studies. Work in millimetres, then batch each rigid part by
 // finish. The cached result can be shared by every copy in the apartment.
 import * as T from 'three'
+import {beanbags} from './beanbags.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 const V=T.Vector3, PI=Math.PI,tau=2*PI, {cos,sin,abs,pow}=Math
@@ -26,11 +27,27 @@ function swatch(kind){
       y=253-21*rnd()-8*sin(6*u+2*sin(5*v))
     }else if(kind==='weave'){
       y=246-(i%4===0?23:4)-(j%3===0?19:0)-rnd()*21+9*sin(u*64)*sin(v*64)
+    }else if(kind==='rib'){
+      const t=16*u+.08*sin(48*v)
+      y=208+38*cos(t)-19*cos(2*t)+9*sin(52*v+t)-rnd()*13
+    }else if(kind==='knit'){
+      const loops=cos(u*18+.78*sin(18*v))*sin(18*v)
+      y=214+29*loops-21*cos(v*36)+8*cos(u*72)-rnd()*15
+    }else if(kind==='slub'){
+      const x=(j+Math.round(1.1*sin(4*v+5*u))+N)%N
+      const r=(i+Math.floor(32*wave[x>>1]))%N
+      const k=wave[((x>>1)*97+(r>>4)*39)%N]
+      y=211+42*wave[x]+20*sin(64*u)*cos(64*v)-rnd()*35
+      if(k<.235)y-=128*sin(PI*(r%16)/16)
+    }else if(kind==='tweed'){
+      const w=sin(43*u+sin(2*v))+cos(42*v+sin(5*u))
+      y=193+22*w+10*wave[i]+9*wave[j]+rnd()*35
+      if((i+2*j)%11===0)y-=48
     }else if(kind==='foliage'){
       y=226+13*sin(u+sin(3*v))+13*cos(3*u+sin(v*2))+6*rnd()
     }
     const p=(i*N+j)*4
-    buf[p]=buf[p+1]=buf[p+2]=Math.min(255,y)
+    buf[p]=buf[p+1]=buf[p+2]=Math.min(255,Math.max(0,y))
     buf[p+3]=255
   }
   const tex=new T.DataTexture(buf,N,N,T.RGBAFormat)
@@ -44,7 +61,7 @@ function finish(color,roughness=.73,kind,metalness=0){
   const m=new T.MeshStandardMaterial({color,roughness,metalness,side:T.DoubleSide})
   if(kind){
     m.map=swatch(kind);m.userData.swatch=kind
-    if(kind==='weave'||kind==='grain'){
+    if(['weave','grain','knit','rib','slub','tweed'].includes(kind)){
       m.bumpMap=m.map;m.bumpScale=.0006
     }
   }
@@ -72,14 +89,15 @@ function patch(n,h,sample,wrap=false,flip=false){
 function bake(part,geo,m){
   const pos=geo.attributes.position,uv=geo.attributes.uv
   const kind=m.userData.swatch
-  if(kind){
+  if(kind&&!geo.userData.tailored){
     geo.computeBoundingBox()
     const d=geo.boundingBox.getSize(new V())
-    const k={weave:225,grain:155,oak:280,foliage:140}[kind]
+    const k={weave:225,grain:155,oak:280,foliage:140,tweed:265}[kind]
     const horizontal=d.x>d.y&&d.x>d.z
     for(let i=0;i<pos.count;i++){
       const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i)
-      if(kind==='oak')uv.setXY(i,(horizontal?z+y:x+z)/k,(horizontal?x+y*.15:y+x*.13)/(k*2.7))
+      if(kind==='tweed')uv.setXY(i,x/k,z/k)
+      else if(kind==='oak')uv.setXY(i,(horizontal?z+y:x+z)/k,(horizontal?x+y*.15:y+x*.13)/(k*2.7))
       else uv.setXY(i,(x+.43*z)/k,(y+z*.89)/k)
     }
   }
@@ -404,7 +422,7 @@ function foliage({lathe,curve,put},big){
     curve(vein,[0,.15,.4,.65,.88].map(t=>mid(t).add(new V(0,.34,0))),big?.76:.41,12,false,5)
   }
 }
-const makers={SoftPad:softPad,Grand:grand,Womb:womb,Bertoia:bertoia,CH25:ch25,
+const makers={...beanbags({finish,patch}),SoftPad:softPad,Grand:grand,Womb:womb,Bertoia:bertoia,CH25:ch25,
   Bussan:b=>bussan(b,false),BussanFlat:b=>bussan(b,true),Hemnes:b=>cabinet(b,true),
   Nordkisa:b=>cabinet(b,false),Lauters:b=>lantern(b,false),
   Okensand:b=>lantern(b,true),Monstera:b=>foliage(b,true),Pothos:b=>foliage(b,false)}

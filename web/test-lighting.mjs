@@ -168,6 +168,7 @@ assert.equal(select('Satin',1.77,.3,5.815),undefined)
 assert.equal(select('Smoke',1.6,1.22,1.41),undefined)
 assert.equal(select('Floor',-3.13,0,1.84),undefined)
 assert.equal(select('Mirror',1.375,1.625,4.665),123)
+assert.equal(select('TouchRing',1.375,1.45,4.65),123)
 assert.equal(select('SatinSteel',1.374,1.625,4.929),123)
 assert.equal(select('Canvas',1.425,1.625,4.665),undefined)
 assert.equal(select('Mirror',1.097,1.025,5.38),undefined)
@@ -209,10 +210,10 @@ console.log('Countertop light sampling spans up to',Math.round(1000*longest),'mm
 
 // Check both outer edges on the decoded model, after vertex packing.
 // Also verify that both opal inlays share the plane of the silver.
-const vanity={frame:[],left:[],right:[],stripA:[],stripB:[],glass:[]}
+const vanity={frame:[],left:[],right:[],stripA:[],stripB:[],glass:[],touch:[]}
 for(const node of root.listNodes())for(const primitive of node.getMesh()?.listPrimitives()||[]){
   const material=primitive.getMaterial().getName()
-  if(!['SatinSteel','Light','Mirror'].includes(material))continue
+  if(!['SatinSteel','Light','Mirror','TouchRing'].includes(material))continue
   const M=node.getWorldMatrix(),pos=primitive.getAttribute('POSITION')
   const channels=primitive.getAttribute('_CIRCUIT').getArray()
   for(let i=0;i<pos.getCount();i++){
@@ -222,7 +223,7 @@ for(const node of root.listNodes())for(const primitive of node.getMesh()?.listPr
     if(Math.abs(x-1400)>35||Math.abs(z-4665)>285)continue
     const left=z<4665
     const part=material==='Light'?(left?'stripA':'stripB'):
-      material==='Mirror'?'glass':y>2031?(left?'left':'right'):'frame'
+      material==='Mirror'?'glass':material==='TouchRing'?'touch':y>2031?(left?'left':'right'):'frame'
     vanity[part].push([x,y,z])
   }
 }
@@ -231,7 +232,22 @@ for(const [side,fn] of [['left',Math.min],['right',Math.max]]){
   assert(Math.abs(edge(side,2,fn)-edge('frame',2,fn))<.15)
 }
 for(const k of ['stripA','stripB']){
-  assert(Math.abs(edge(k,1,Math.max)-edge(k,1,Math.min)-660)<.25)
+  assert(Math.abs(edge(k,1,Math.max)-edge(k,1,Math.min)-742)<.25)
   assert(Math.abs(edge(k,2,Math.max)-edge(k,2,Math.min)-14)<.25)
   for(const fn of [Math.min,Math.max])assert(Math.abs(edge(k,0,fn)-edge('glass',0,fn))<.15)
+}
+
+assert(Math.abs(edge('stripA',2,Math.min)-4408)<.15)
+assert(Math.abs(edge('stripB',2,Math.max)-4922)<.15)
+for(const k of ['stripA','stripB']){
+  assert(Math.abs(edge(k,1,Math.min)-1254)<.15)
+  assert(Math.abs(edge(k,1,Math.max)-1996)<.15)
+}
+for(const [axis,mid] of [[1,1450],[2,4665]]){
+  assert(Math.abs(edge('touch',axis,Math.min)-mid+15)<.15)
+  assert(Math.abs(edge('touch',axis,Math.max)-mid-15)<.15)
+}
+for(const [x,y,z] of vanity.touch){
+  const r=Math.hypot(y-1450,z-4665)
+  assert(Math.abs(x-1375)<.15&&Math.min(Math.abs(r-13),Math.abs(r-15))<.15)
 }

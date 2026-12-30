@@ -25,6 +25,12 @@ bag('Ocean','MUJI','Relax · Indigo','舒适沙发 · 靛蓝',650,650,430,{soft:
 bag('Bussan','IKEA','BUSSAN','BUSSAN',670,940,700,{...ikea,make:true,soft:true})
 bag('Pebble','MUJI','Relax · Sand','舒适沙发 · 灰米',650,650,430,{soft:true})
 bag('BussanFlat','IKEA','BUSSAN · Open','BUSSAN · 展开',670,1870,290,{...ikea,make:true,soft:true})
+const lounge={source:'design',make:true,soft:true}
+bag('Puuf','IDÉE','PUUF NEST','PUUF NEST',700,700,350,{...lounge,round:true,base:714})
+bag('Sacco','Zanotta','Sacco Medium','Sacco · 中号',680,680,630,{...lounge})
+bag('Canvas','sackit','Canvas Lounge','Canvas 休闲椅',800,960,700,{...lounge,model:'Canvas Lounge Chair'})
+bag('Luxe','Yogibo','Luxe Lounger','Luxe Lounger',750,850,800,{...lounge,model:'Luxe Lounger Premium'})
+bag('Butterfly','Ambient Lounge','Butterfly','Butterfly · 织纹',800,800,950,{...lounge,model:'Butterfly Sofa · Eco Weave'})
 bedside('Nordkisa','IKEA','NORDKISA','NORDKISA',400,400,670,{...ikea,make:true})
 bedside('Hemnes','IKEA','HEMNES','HEMNES',540,380,660,{...ikea,make:true})
 bedside('GuestTable','Windcourt','Oak · Shelf','橡木抽屉柜',440,400,450,{drawer:'GuestBed',circuit:110,bulb:608})

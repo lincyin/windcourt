@@ -135,8 +135,7 @@ body.night #f-lighting .sun,body:not(.night) #f-lighting .moon{display:none}
  #arrange #f-location button{min-width:40px;height:42px}
  #arrange .f-divider{margin:0 2px}
  #arrange #f-tools button{padding:0 8px;gap:4px;font-size:12px}
- body.arranging #compass{width:44px;top:var(--edit-top, max(10px,env(safe-area-inset-top)));right:max(10px,env(safe-area-inset-right))}
- body.arranging #view-tools{top:calc(max(12px,env(safe-area-inset-top)) + 54px);right:10px}
+ body.arranging #view-tools{top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right))}
  body.arranging #map-credit{bottom:calc(min(42dvh,268px) + env(safe-area-inset-bottom));font-size:8px}
  :lang(en) #arrange #f-types button{font-size:11px}
 }
@@ -150,14 +149,13 @@ body.night #f-lighting .sun,body:not(.night) #f-lighting .moon{display:none}
  :lang(en) #arrange #f-types button{padding-inline:2px;font-size:11.5px}
 }
 @media(min-width:369px) and (max-width:414px){
- #arrange #f-location label{font-size:12px;max-width:calc(100vw - 278px);padding-inline:5px}
+ #arrange #f-location label{font-size:12px;max-width:calc(100vw - 274px);padding-inline:3px}
 }
 @media(max-width:386px){
  #arrange #f-types svg{display:none}
 }
 @media(max-width:368px){
- body.arranging #compass{top:62px}
- body.arranging #view-tools{top:116px}
+ body.arranging #view-tools{top:calc(52px + max(10px,env(safe-area-inset-top)))}
  #arrange #f-location{margin-right:0}
  #arrange #f-location label{font-size:12px;padding-inline:5px;max-width:min(135px,calc(100vw - 222px))}
  :lang(en) #arrange #f-types button{font-size:10.5px;padding-inline:1px}
@@ -170,13 +168,21 @@ body.night #f-lighting .sun,body:not(.night) #f-lighting .moon{display:none}
  #arrange #f-tools .caption{display:none}
 }
 @media(max-height:590px) and (max-width:720px){
- #arrange{--shelf:min(37dvh,177px)}
+ #arrange{--shelf:clamp(122px,37dvh,177px)}
  #library header{padding-top:0}
  #arrange #f-done,#arrange #f-source{height:30px}
  #f-list{padding-block:4px}
  #f-list .f-size,#f-list .f-brand,#arrange #f-types svg{display:none}
  #arrange #f-types button{height:29px}
- #f-list img{height:calc(var(--shelf) - 100px);min-height:27px}
+ #f-list img{height:calc(var(--shelf) - 102px);min-height:20px}
  #arrange #f-tools button,#arrange #f-location button{height:37px}
+}
+@media(max-height:316px){
+ #arrange #f-over{right:calc(168px + env(safe-area-inset-right))}
+ #arrange #f-location{margin-right:0}
+}
+@media(max-height:316px) and (max-width:513px), (max-height:316px) and (min-width:721px) and (max-width:806px){
+ body.arranging #view-tools{top:calc(52px + max(10px,env(safe-area-inset-top)))}
+ #arrange #f-over{right:0}
 }
 @media(prefers-reduced-motion:reduce){#arrange *{transition:none!important}}

@@ -563,6 +563,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      if(m.name==='Shade'){m.opacity=night?.86:.82;m.emissive.setRGB(1,.97,.915);m.emissiveIntensity=night?.017:.43}
      if(m.name==='Window'){m.emissive.setRGB(1,.99,.97);m.emissiveIntensity=night?0:.14}
      if(m.name==='Light'){m.emissiveIntensity=night?5.2:1.68;m.emissive.setScalar(1)}
+     if(m.name==='TouchRing'){
+       m.color.setScalar(.1);m.emissive.setRGB(1,.92,.81)
+       m.emissiveIntensity=lamps.values[123]?(night?1.8:2.15):(night?.285:.675)
+     }
      if(m.name==='Downlight'){m.emissive.setScalar(1);m.emissiveIntensity=night?6:4.1}
      if(m.name==='Opal'){m.emissiveIntensity=night?2.86:1.65;m.emissive.setScalar(1)}
      if(m.name==='Display'){m.emissiveMap=m.map;m.emissive.setRGB(1,.89,.76);m.emissiveIntensity=night?.29:0}

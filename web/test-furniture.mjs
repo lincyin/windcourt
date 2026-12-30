@@ -22,6 +22,15 @@ assert.equal(base.size,49)
 assert.equal(records.filter(p=>spec(p).pot).length,32)
 assert.deepEqual(new Set(doc.nodes.map(o=>o.extras?.wire).filter(Boolean)),new Set(['Hashira','Chimera','DrumTable','Evedal']))
 assert.deepEqual(new Set(collection.map(f=>f.sku)),new Set(Object.keys(photos)))
+const picks=collection.filter(f=>f.source==='design')
+assert.equal(collection.filter(f=>f.category==='bag').length,9)
+assert.equal(picks.length,5)
+for(const f of picks){
+  assert(f.category==='bag'&&f.soft&&f.width<=800&&f.make)
+  const p={...base.get('Ocean'),sku:f.sku}
+  assert(rules.find(p,shapes,.28),f.sku)
+  assert.equal(restore(snapshot(records.map(r=>r.id===p.id?p:r)),base).find(r=>r.id===p.id).sku,f.sku)
+}
 for(const f of collection){
   assert.match(photos[f.sku],/^data:image\/webp;base64,/)
   assert(categories.includes(f.category))
@@ -32,11 +41,25 @@ for(const f of collection){
   const size=new T.Box3().setFromObject(g,true).getSize(new T.Vector3()).multiplyScalar(1000)
   assert(Math.abs(size.y-f.height)<.2)
   if(!f.pot&&!f.bulb)assert(Math.abs(size.x-f.width)+Math.abs(size.z-f.depth)<.4)
+  let triangles=0,draws=0
   g.traverse(o=>{
     if(!o.isMesh)return
     assert(o.geometry.index.count>0)
+    triangles+=o.geometry.index.count/3;draws++
+    if(f.source==='design'){
+      const {position,normal}=o.geometry.attributes
+      const p=new T.Vector3()
+      for(let i=0;i<position.count;i++){
+        p.fromBufferAttribute(position,i)
+        assert(p.y>=-1e-6)
+        if(f.round)assert(Math.hypot(p.x,p.z)<=(f.base||f.width)*.0005)
+        p.fromBufferAttribute(normal,i)
+        assert(Math.abs(p.lengthSq()-1)<.005,f.sku+' cover normal')
+      }
+    }
     for(const attr of Object.values(o.geometry.attributes))assert(attr.array.every(Number.isFinite),f.sku)
   })
+  if(f.source==='design')assert(draws<=4&&triangles<26000,f.sku)
 }
 assert(photos.SoftPad&&photos.Bussan&&photos.BussanFlat)
 for(const p of records)assert.equal(rules.reason(p,shapes),'',p.id)

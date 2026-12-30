@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as T from 'three'
 import {portals} from './apertures.js'
-import {bearing} from './compass.js'
+import {bearing,dialProjection} from './compass.js'
 import {makeGarden} from './garden.js'
 import {createCasements} from './casements.js'
 
@@ -16,6 +16,19 @@ for(const pitch of [-1.47,0,.58,1.47]){
     camera.updateMatrixWorld()
     assert(Math.abs(Math.sin(.5*(bearing(camera,north)-a)))<1e-6)
   }
+}
+// The inside of the compass follows pitch as well as yaw. The plan is
+// circular, eye level is foreshortened and even looking up stays legible.
+const plan=dialProjection(0,1),level=dialProjection(0,0),sky=dialProjection(0,-1)
+assert.equal(plan.rx,plan.ry)
+assert(level.ry<plan.ry&&sky.ry<level.ry&&sky.ry>4.5)
+assert(level.point(5,-10)[0]>level.point(5,10)[0])
+assert(dialProjection(Math.PI/2,0).point(0,12)[0]>32)
+for(let i=-100;i<=100;i++){
+  const {point,rx,ry}=dialProjection(i/11,i/100)
+  const [x,y]=point(0,14.25)
+  assert(Math.abs(((x-22)/rx)**2+((y-22)/ry)**2-1)<1e-9)
+  assert(point(0,0,1)[1]<=point(0,0)[1])
 }
 // Trace sight lines from the actual walk stations through fixed wall
 // openings. The moving sash or entrance leaf must not narrow these bounds.
