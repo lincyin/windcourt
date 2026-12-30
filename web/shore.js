@@ -5,15 +5,27 @@ import relief from './relief.json'
 // neighbourhood and its street grades share a flat patch at the centre.
 export function terrain(){
   const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute(relief.vertices,3))
-  g.setIndex(relief.indices)
+  // Continue the four flat edges to an apron under the distant haze.
+  const p=relief.vertices.slice(),indices=relief.indices.slice()
+  const corners=[],ext=[]
+  for(const x of [-7700,16800])for(const z of [-14525,9100]){
+    const index=p.findIndex((v,i)=>i%3===0&&v===x&&p[i+2]===z)/3
+    if(index<0)throw Error('Terrain extent')
+    corners.push(index);ext.push(p.length/3)
+    p.push(x+Math.sign(x)*12500,0,z+Math.sign(z)*12500)
+  }
+  for(const [i,j] of [[0,1],[1,3],[3,2],[2,0]]){
+    indices.push(ext[i],ext[j],corners[i],corners[i],ext[j],corners[j])
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3))
+  g.setIndex(indices)
   g.computeVertexNormals()
   g.computeBoundingSphere()
   return g
 }
 
 // Streets, park belts and the outlines of the sea are three channels of
-// one coarse field. No far buildings, live tiles or additional draw calls.
+// one coarse field. A local street texture refines the active district.
 export function shoreline(data,compact){
   const canvas=document.createElement('canvas'),s=compact?1024:1536
   canvas.width=canvas.height=s
@@ -43,7 +55,7 @@ export function shoreline(data,compact){
 }
 
 export const shore=/* glsl */`
-  uniform sampler2D shoreMap,weather;
+  uniform sampler2D shoreMap;
   varying vec3 terrainNormal;
   varying float altitude;
   vec3 coast(vec3 c){
@@ -54,32 +66,37 @@ export const shore=/* glsl */`
     if(blend>0.){
       vec2 uv=(P.xz+vec2(7850.,14200.))/vec2(24350.,23130.);
       vec3 a=texture2D(shoreMap,uv).rgb;
-      float hills=smoothstep(6.,128.,altitude);
+      float fringe=smoothstep(.486,.507,max(abs(uv.x-.5),abs(uv.y-.5)));
+      a=mix(a,vec3(.01,.47,0.),fringe);
+      float hills=smoothstep(4.,72.,altitude);
       vec3 N=normalize(terrainNormal);
       float side=dot(N,vec3(.88,.53,-.65));
       float road=a.r*(1.-hills*.64);
-      float green=max(hills,a.g);
+      float green=max(smoothstep(.055,.77,hills),a.g);
       float fresh=min(a.b,a.g);
       vec2 q=mat2(.893,-.45,.45,.893)*P.xz;
       float swell=texture2D(weather,q*vec2(.0000041,.0000112)).r;
       float ripple=texture2D(weather,q*vec2(.000014,.000136)+swell*.019).r;
       float field=.24+.57*swell+.19*ripple;
-      vec3 land=mix(vec3(.466,.486,.462),vec3(.378,.407,.389),field);
-      land=mix(land,mix(vec3(.233,.341,.204),vec3(.093,.201,.176),hills),green)*(.55+.85*side);
-      land=mix(land,vec3(.755,.752,.696),road*.90);
+      float grain=texture2D(weather,q*.00031).r;
+      float centre=texture2D(weather,q*.000049).r;
+      vec3 land=mix(vec3(.255,.272,.264),vec3(.13,.163,.144),.74*field+.26*centre);
+      vec3 forest=mix(vec3(.061,.154,.085),vec3(.036,.087,.058),hills*.76+centre*.24);
+      land=mix(land,forest*(.63+.41*grain+.36*centre),green)*(.5+.79*side);
+      land*=.79+.21*centre+.22*grain;
+      land=mix(land,vec3(.35,.364,.372),road*.68);
       vec3 sea=mix(vec3(.024,.146,.229),vec3(.086,.31,.368),field*.54+.39*fresh);
       float sheen=pow(max(.0,dot(toEye/d,normalize(vec3(-.52,.22,.87)))),13.);
       sea+=vec3(.32,.31,.252)*sheen*(.83+.26*ripple);
       vec3 day=mix(land,sea,a.b*(1.-road*.82));
       vec3 night=mix(vec3(.022,.033,.059),vec3(.005,.016,.036),max(green,a.b));
-      night+=vec3(.359,.161,.052)*road*(.48+.51*field);
+      night+=vec3(.376,.176,.064)*road*(.42+.64*grain);
+      night+=vec3(.061,.038,.014)*smoothstep(.32,.83,centre)*(.26+.74*grain)*(1.-max(green,a.b));
       night+=vec3(.019,.039,.062)*a.b*(.24*field+sheen*(.45+.55*ripple));
-      c=mix(c,mix(day,night,dusk),blend);
+      c=mix(c,localStreets(mix(day,night,dusk),d,a,sea,field,r),blend);
     }
-    float edge=1.-smoothstep(.73,.98,max(abs((P.x-4325.)/12175.),abs((P.z+2635.)/11565.)));
-    vec3 haze=mix(vec3(.759,1.016,1.274),vec3(.023,.048,.10),dusk);
-    float mist=exp(-d*mix(.000045,.00011,dusk));
-    return mix(haze,c,mist*edge*(1.-.47*smoothstep(8000.,16500.,d)));
+    float edge=1.-smoothstep(.83,1.,max(abs((P.x-4550.)/24750.),abs((P.z+2712.5)/24312.5)));
+    return atmosphere(c,edge);
   }
 `
 

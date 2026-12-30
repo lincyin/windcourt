@@ -52,7 +52,7 @@ export function plantings(data,dusk,cut,air,compact,lightMap){
   }
   for(const [,kind,p] of data.blocks)exclude(p,kind)
   if(data.home)exclude(data.home,1)
-  for(const [lo,,,p] of data.landmark)if(!lo)exclude(p,0)
+  for(const [lo,,,p] of [...data.landmark,...(data.shops||[])])if(!lo)exclude(p,0)
   for(const [kind,p] of data.land||[])if(kind===2)exclude(p,0)
   const court=data.land?.find(([kind])=>kind===3)?.[1]
   // Arc length rather than vertex count controls the spacing along bends.

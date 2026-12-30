@@ -1,7 +1,7 @@
 import * as T from 'three'
 
-// A single indexed batch per map cell. Only the two landmark envelopes use
-// metre-scale facade geometry. The wider district has no per-window meshes.
+// A single indexed batch per map cell. The wider district uses filtered
+// window courses instead of individual window meshes.
 const {min,max,hypot}=Math
 export function edges(p){
   let area=0
@@ -79,6 +79,11 @@ export function batch(){
     }
     for(const f of T.ShapeUtils.triangulateShape(contour,[]))indices.push(k+f[0],k+f[1],k+f[2])
   }
+  function patch(points,faces,kind,lit,coords){
+    const base=pos.length/3
+    for(let i=0;i<points.length;i++)vertex(...points[i],...(coords?.[i]||[0,0]),kind,lit)
+    for(const [i,j,k] of faces)indices.push(base+i,base+j,base+k)
+  }
   function mesh(shader,name){
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
@@ -92,7 +97,7 @@ export function batch(){
     m.raycast=()=>{}
     return m
   }
-  return {identify,wall,quad,box,deck,cap,mesh}
+  return {identify,wall,quad,box,deck,cap,mesh,patch}
 }
 
 export const skinVertex=`

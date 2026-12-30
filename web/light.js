@@ -112,13 +112,13 @@ export function ambient(gl,small,shadowPhase,spill){
   const stillGlow=[halo(),halo()],motionGlow=[halo(),halo()]
   const scatter=new T.ShaderMaterial({
     depthTest:false,depthWrite:false,
-    uniforms:{source:{value:null},stepUV:{value:new T.Vector2()},extract:{value:0}},
+    uniforms:{city:{value:0},source:{value:null},stepUV:{value:new T.Vector2()},extract:{value:0}},
     vertexShader:material.vertexShader,
     fragmentShader:`
       varying vec2 uvv;
       uniform sampler2D source;
       uniform vec2 stepUV;
-      uniform float extract;
+      uniform float extract,city;
       void main(){
         vec3 c;
         if(extract>.5){
@@ -127,7 +127,7 @@ export function ambient(gl,small,shadowPhase,spill){
             vec3 a=texture2D(source,uvv+vec2(float(i),float(j))*stepUV).rgb;
             if(any(isnan(a))||any(isinf(a)))continue;
             float v=dot(a,vec3(.23,.68,.09));
-            c+=min(a,vec3(6.))*smoothstep(.79,2.25,v)/9.;
+            c+=min(a,vec3(6.))*smoothstep(.79-city*.62,2.25-city*1.62,v)/9.;
           }
         }else{
           c=texture2D(source,uvv).rgb*.227027;
@@ -171,7 +171,7 @@ export function ambient(gl,small,shadowPhase,spill){
     transparent:true,blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
     blendSrcAlpha:T.OneFactor,blendDstAlpha:T.ZeroFactor,
     depthTest:false,depthWrite:false,
-    uniforms:{motionAA:{value:0},weight:{value:1},bloom:{value:null},zbuf:material.uniforms.zbuf,inv:material.uniforms.inv,detail:{value:0},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
+    uniforms:{city:{value:0},motionAA:{value:0},weight:{value:1},bloom:{value:null},zbuf:material.uniforms.zbuf,inv:material.uniforms.inv,detail:{value:0},image:{value:buffer.texture},shadow:{value:ao.texture},size:{value:size}},
     vertexShader:material.vertexShader,
     fragmentShader:`
     varying vec2 uvv;
@@ -179,7 +179,7 @@ export function ambient(gl,small,shadowPhase,spill){
     uniform sampler2D image,shadow,bloom;
     uniform highp sampler2D zbuf;
     uniform mat4 inv;
-    uniform float weight,motionAA,detail;
+    uniform float weight,motionAA,detail,city;
     #ifdef PORTABLE_LAMPS
       uniform highp sampler3D lightField;
       uniform mat4 toWorld;
@@ -245,7 +245,7 @@ export function ambient(gl,small,shadowPhase,spill){
       #endif
       float bright=dot(rgb,vec3(.23,.68,.09));
       rgb*=exp(-acc.x/max(.12,acc.y)*vec3(.935,.986,1.035)*(1.-smoothstep(.88,2.65,bright)));
-      rgb+=texture2D(bloom,uvv).rgb*.075;
+      rgb+=texture2D(bloom,uvv).rgb*(.075+.29*city);
       if(any(isnan(rgb))||any(isinf(rgb)))rgb=vec3(.18);
       gl_FragColor=vec4(clamp(rgb,vec3(0.),vec3(9.)),weight);
       #include <tonemapping_fragment>
@@ -326,6 +326,7 @@ export function ambient(gl,small,shadowPhase,spill){
      const f=small?6:4,bw=Math.max(1,Math.ceil(size.x/f)),bh=Math.max(1,Math.ceil(size.y/f))
      seed.setSize(bw,bh);blur.setSize(bw,bh)
      const S=scatter.uniforms
+     S.city.value=composite.uniforms.city.value=scene.userData.skyGlow||0
      plane.material=scatter
      S.source.value=target.texture;S.extract.value=1;S.stepUV.value.set(.31/bw,.31/bh)
      gl.setRenderTarget(seed);gl.render(pass,eye)

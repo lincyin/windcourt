@@ -12,6 +12,7 @@ const messages={
   failed:['无法加载模型，请用新版浏览器刷新重试。','Unable to load the model. Try again in an up-to-date browser.'],
   canvas:['三维模型。拖动旋转，滚轮缩放，双击进入房间。点击门扇即可开关，漫游时也可对准附近的门按 F 键。漫游中用方向键或 WASD 行走，移动鼠标环顾，按 Home 回到家，按 L 打开灯光控制，按 Esc 释放鼠标，再按 Esc 回到全屋。手机可拖动或转动设备。',
     '3D model. Drag to rotate, scroll or pinch to zoom, and double-click a room to enter. Click a door to open or close it. While walking, face a nearby door and press F to toggle it. Move with WASD or the arrow keys. Move the mouse to look around. Press Home to center on the apartment. Press L for lights. Press Esc to release the pointer and again for the overview. On a phone, drag or turn your device to look around.'],
+  places:['南山地标','Nanshan landmarks'],
   rooms:['选择房间','Choose a room'],
   menswear:['衣帽间 · 男装','Closet · Men'],
   womenswear:['衣帽间 · 女装','Closet · Women'],

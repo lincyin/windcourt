@@ -2,12 +2,12 @@ import * as T from 'three'
 
 // A small, fixed sun projection is sufficient for the grounds. This is
 // computed once with the shared opaque meshes, never per camera or window.
-export function sunlight(gl,compact,grade,meshes){
+export function sunlight(gl,compact,grade,meshes,prior){
   const size=compact?1024:2048
-  const depth=new T.DepthTexture(size,size,T.UnsignedIntType)
+  const depth=prior?.depthTexture||new T.DepthTexture(size,size,T.UnsignedIntType)
   depth.compareFunction=T.LessEqualCompare
   depth.minFilter=depth.magFilter=T.LinearFilter
-  const map=new T.WebGLRenderTarget(size,size,{depthTexture:depth,format:T.RedFormat})
+  const map=prior||new T.WebGLRenderTarget(size,size,{depthTexture:depth,format:T.RedFormat})
   const scratch=new T.Scene(),view=new T.Camera()
   const material=new T.ShaderMaterial({
     uniforms:{base:{value:grade}},side:T.DoubleSide,colorWrite:false,
@@ -29,7 +29,7 @@ export function sunlight(gl,compact,grade,meshes){
   gl.render(scratch,view)
   gl.setRenderTarget(previous)
   material.dispose()
-  return depth
+  return map
 }
 
 export const daylight=`

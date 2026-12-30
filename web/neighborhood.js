@@ -4,7 +4,9 @@ import {terrain,shoreline,shore,sky} from './shore.js'
 import {field} from './weather.js'
 import {sunlight,daylight} from './sunmap.js'
 import {skyline} from './skyline.js'
-import {waterfront} from './landmark.js'
+import {atlas,cityUniforms} from './atlas.js'
+import {solar} from './glazing.js'
+import {avenueShader} from './avenues.js'
 import {residences} from './residences.js'
 import {cutaway} from './section.js'
 import {plantings} from './planting.js'
@@ -33,7 +35,7 @@ function sheet(compact,span,close){
  }
  const blocks=data.blocks.map(([h,k,p],i)=>[h,k,p,data.bases[i]||0])
  blocks.push([15.18,1,home,0])
- for(const [base,h,,p] of data.landmark)blocks.push([h,2,p,base])
+ for(const [base,h,,p] of [...data.landmark,...data.shops])blocks.push([h,2,p,base])
  const visible=blocks.filter(b=>inside(b[2])||inside(b[2].map((x,i)=>x+b[0]*(i%2?.30:-.48))))
  for(const [kind,p] of data.land)if(inside(p)){
    c.fillStyle=['','#779c74','#6caeb0','#8fa87a'][kind];line(p);c.fill()
@@ -86,12 +88,22 @@ const air=`
  uniform float dusk;
  uniform float cut;
  varying vec3 P;
- vec3 aerial(vec3 c){
-   float d=distance(cameraPosition,P);
+ // Use the same optical distance on facades and terrain. The longer
+ // horizontal path through humid air scatters more than a view from above.
+ vec3 atmosphere(vec3 c,float edge){
+   vec3 delta=cameraPosition-P;
+   float d=length(delta);
+   float high=smoothstep(260.,1570.,cameraPosition.y)*smoothstep(.035,.66,delta.y/max(d,1.));
+   float depth=d*mix(1.,.194,high);
+   float low=(1.-smoothstep(-12.,155.,P.y))*(1.-high);
+   float mist=depth*(.000038+.000117*dusk)
+             +smoothstep(875.,7050.,depth)*(.85+.27*low)*mix(1.,.21,high);
+   float transmittance=exp(-mist)*(1.-smoothstep(11200.,21800.,d));
    vec3 haze=mix(vec3(.759,1.016,1.274),vec3(.023,.048,.10),dusk);
-   float mist=1.-exp(-d*(.000042+.00021*dusk));
-   float horizon=smoothstep(810.,1270.,length(P.xz))*.51;
-   c=mix(c,haze,max(horizon,mist));
+   return mix(haze,c,transmittance*edge);
+ }
+ vec3 aerial(vec3 c){
+   c=atmosphere(c,1.);
    return mix(c,mix(vec3(.89,.92,.9),vec3(.026,.042,.062),dusk),cut*.102);
  }
 `
@@ -105,7 +117,7 @@ function pavement(u,compact,grade){
       P=(modelMatrix*vec4(position,1.)).xyz;
       gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
     }`,
-   fragmentShader:air+daylight+shore+`
+   fragmentShader:air+daylight+solar+avenueShader+shore+`
     uniform sampler2D broad,fine;
     void main(){
       vec2 p=P.xz;
@@ -113,7 +125,7 @@ function pavement(u,compact,grade){
       vec3 c=mix(texture2D(fine,p/238.+.5).rgb,texture2D(broad,p/2400.+.5).rgb,farMap);
       c*=.97+.03*cos(P.x*.76+sin(P.z*.57))*cos(P.z*.65);
       vec3 street=sunlight(mix(c*.942,c*vec3(.039,.067,.14),dusk));
-      c=coast(street);
+      c=direct(coast(street));
       gl_FragColor=vec4(mix(c,mix(vec3(.89,.92,.9),vec3(.026,.042,.062),dusk),cut*.102),.33);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -126,7 +138,7 @@ function pavement(u,compact,grade){
 
 function blocks(u,grade){
  const buildings=skyline(data,u,air+daylight,grade)
- buildings.add(waterfront(data.landmark,u,air,grade),...residences(data,u,air+daylight,grade))
+ buildings.add(...residences(data,u,air+daylight,grade))
  return buildings
 }
 
@@ -174,19 +186,29 @@ function lamps(u,grade){
  return m
 }
 
-export function neighbourhood(scene,outside,compact,site,circuits,gl){
+export function neighbourhood(scene,outside,compact,site,circuits,gl,redraw){
  const {grade}=site
- const u={dusk:{value:0},cut:{value:0},reveal:{value:0},lightMap:{value:null}}
+ const u={...cityUniforms(),dusk:{value:0},cut:{value:0},reveal:{value:0},lightMap:{value:null}}
  const city=new T.Group(),windows=new T.Group(),lights=lamps(u,grade)
  const terrain=pavement(u,compact,grade),towers=blocks(u,grade)
  const trees=plantings({...data,home,site},u.dusk,u.cut,air,compact,u.lightMap)
- const details=street(u,grade),floor=cutaway(site.section,air,u,circuits)
+ const details=street(u,grade)
+ let floor=site.section?cutaway(site.section,air,u,circuits):null
  const wing=towers.getObjectByName('Home wing'),courtBeds=court(u,air+daylight,grade)
  city.add(courtBeds,sky(u))
- city.add(terrain,towers,trees,lights,details,floor);scene.add(city)
+ city.add(terrain,towers,trees,lights,details);scene.add(city)
+ if(floor)city.add(floor)
  // Same geometry + shader uniforms in the smaller portal target.
- u.lightMap.value=sunlight(gl,compact,grade,[towers.getObjectByName('Neighbourhood'),towers.getObjectByName('Garden residences'),
-   towers.getObjectByName('Home base'),wing,floor,courtBeds,trees.getObjectByName('Groves')])
+ const casters=()=>[towers.getObjectByName('Neighbourhood'),towers.getObjectByName('Garden residences'),
+   towers.getObjectByName('Home base'),wing,floor,courtBeds,trees.getObjectByName('Groves')].filter(Boolean)
+ const target=sunlight(gl,compact,grade,casters())
+ u.lightMap.value=target.depthTexture
+ function complete(section,values,garden){
+   floor=cutaway(section,air,u,values);floor.raycast=()=>{}
+   city.add(floor);garden.add(windows)
+   sunlight(gl,compact,grade,casters(),target)
+ }
+ const map=atlas(city,windows,u,air,compact,gl,redraw)
  const copies=towers.clone()
  for(const block of copies.children){
    if(block.name.startsWith('Home ')){block.visible=false;continue}
@@ -199,22 +221,24 @@ export function neighbourhood(scene,outside,compact,site,circuits,gl){
  windows.add(terrain.clone(),copies,farTrees,paths,details.clone());outside.add(windows)
  city.traverse(o=>o.raycast=()=>{})
  windows.traverse(o=>o.raycast=()=>{})
- function update(eye,walk,flat,dark,distance,fit,offset=0){
+ function update(eye,walk,flat,dark,distance,fit,offset=0,pivot,arriving,changing){
    city.visible=!walk&&!flat
    const range=eye.position.lengthSq()
+   scene.userData.skyGlow=dark&&city.visible?T.MathUtils.smoothstep(Math.max(offset*3,distance),42,173):0
+   u.dusk.value=Number(dark);lights.visible=paths.visible=dark
+   map.update(eye,city.visible&&!arriving&&(offset>52||distance>166),dark,pivot,changing)
    leaves.visible=city.visible&&range<246*246
    groves.visible=range<314*314
    remote.visible=!groves.visible
    courtBeds.visible=range<244*244
-   u.dusk.value=Number(dark);lights.visible=paths.visible=dark
    const zoom=max(distance/fit,(offset-6.8)*.245)
    u.cut.value=walk?0:1-T.MathUtils.smoothstep(zoom,1.04,1.82)
    u.reveal.value=walk?0:T.MathUtils.smoothstep(zoom,1.07,1.95)
    const lift=T.MathUtils.smoothstep(zoom,1.46,2.88)
-   floor.visible=!walk&&!flat&&lift>=.73
+   if(floor)floor.visible=!walk&&!flat&&lift>=.73
    return lift
  }
- return {city,windows,update,u,floor}
+ return {city,windows,update,u,get floor(){return floor},map,complete}
 }
 
 // A few quiet streets give the descent scale. All vehicles, posts and globes

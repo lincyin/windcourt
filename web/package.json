@@ -3,7 +3,7 @@
   "version": "30.2.0",
   "description": "Interactive 3D apartment walkthrough",
   "scripts": {
-    "test": "node test-sampling.mjs && node test-visibility.mjs && node test-language.mjs && node test-lighting.mjs && node check-acoustic.mjs && node test-site.mjs && node test-cabinets.mjs && node test-furniture.mjs",
+    "test": "node test-sampling.mjs && node test-visibility.mjs && node test-language.mjs && node test-lighting.mjs && node check-acoustic.mjs && node test-site.mjs && node test-cabinets.mjs && node test-furniture.mjs && node test-atlas.mjs",
     "build": "node build.mjs",
     "offline": "node build.mjs --offline",
     "pages": "node build.mjs --publish && node security.mjs"

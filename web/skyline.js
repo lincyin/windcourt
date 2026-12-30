@@ -255,7 +255,7 @@ export function skyline(data,u,air,grade){
   const group=new T.Group(),cells=new Map(),shader=cityShader(u,air)
   for(let i=0;i<data.blocks.length;i++){
     const [height,kind,p]=data.blocks[i]
-    if(kind===1)continue
+    if(kind===1||data.sculpted?.includes(i))continue
     const x=p[0],z=p[1],range=hypot(x,z)
     const cell=range<196?'Neighbourhood':Math.floor(x/385)+':'+Math.floor(z/385)
     if(!cells.has(cell))cells.set(cell,batch())

@@ -2,6 +2,10 @@ import {spillLight} from './portable.js'
 import {arrangement} from './arrangement.js'
 import {furniturePanel} from './furniture-panel.js'
 import {presentation} from './fullscreen.js'
+import {destinations,nextSite,destination as fromLink} from './destinations.js'
+import {placeCamera} from './places.js'
+import {openDistrict,configure,lens,resizeView,bookmark} from './outdoor.js'
+import {north} from './site.json'
 import {homeward} from './return.js'
 import {approach} from './flight.js'
 import {neighbourhood} from './neighborhood.js'
@@ -57,13 +61,43 @@ function advance(value,label){
  percent.textContent=value+'%'
  amount.style.transform='scaleX('+(value/100)+')'
 }
+const ui={}
+const compass=makeCompass(north,onChange)
+const book=destinations({onChange,visit:p=>ui.visit?.(p),opening:()=>ui.opening?.()})
+const screenMode=presentation($('#fullscreen'),{t,onChange,tip:(...args)=>ui.tip?.(...args),resize:()=>ui.resize?.()})
+function reveal(){
+ advance(100)
+ state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
+}
 async function open(){
  // Discard the legacy access fragment so copied links stay public and short.
  if(/^#[\w-]{43}$/.test(location.hash) && location.protocol==='https:'){
    history.replaceState(null,'',location.pathname+location.search)
  }
+ const link=fromLink()
+ let warm
+ if(link){
+   advance(15,'preparing')
+   const context=rendererContext()
+   advance(45,'framing')
+   refreshLight=()=>ui.redraw?.()
+   warm=await openDistrict({place:link,canvas,context,touch,reduce,ui,compass,book,screenMode,dark:()=>night,show(){
+     document.body.classList.add('city-only')
+     $('#map-credit').hidden=false
+     reveal()
+   }})
+   refreshLight=null
+   document.body.classList.remove('city-only','ready')
+   progress=-1;advance(0,'loading');state.hidden=false;$('aside').hidden=true
+ }
  const {cfg,glb}=await loadPacket(fraction=>advance(Math.floor(fraction*94)))
  advance(95,'preparing')
+ const context=warm?.gl.getContext()||rendererContext()
+ const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(glb,'')
+ advance(98,'framing')
+ viewer(scene,cfg,context,warm)
+}
+function rendererContext(){
  // Only a full-screen resolve reaches the default framebuffer on the HDR
  // path. Keep multisampling and depth on the actual 3D targets instead.
  let context=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false})
@@ -76,9 +110,7 @@ async function open(){
    context=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:true})
    if(!context)throw 'webgl'
  }
- const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(glb,'')
- advance(98,'framing')
- viewer(scene,cfg,context)
+ return context
 }
 open().catch(e=>{
  if(DEBUG)console.error(e)
@@ -95,8 +127,7 @@ open().catch(e=>{
  state.replaceWith(error);error.append(state,retry)
  canvas.tabIndex=-1
 })
-function viewer(model,{rooms,nav,lighting,zones,en,site},context){
- const compass=makeCompass(site.north,onChange)
+function viewer(model,{rooms,nav,lighting,zones,en,site},context,warm){
  const roomName=i=>translated(en.rooms,rooms[i][0])
  // The two bays share one lighting zone but have separate entrances.
  const closet=14
@@ -105,10 +136,11 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  const entryName=(i,left)=>i===closet?t(left?'menswear':'womenswear'):roomName(i)
  let leftBay=false
  const entryIndex=()=>room===closet&&!leftBay?closet+1:room
- const grid=createNav(nav), scene=new T.Scene(),gl=new T.WebGLRenderer({canvas,context,alpha:true})
- const shadowPhase={value:0}
- const spill=spillLight(nav,!gl.extensions.has('EXT_color_buffer_float'))
- const draw=ambient(gl,touch,shadowPhase,spill)
+ const grid=createNav(nav), scene=warm?.scene||new T.Scene(),gl=warm?.gl||new T.WebGLRenderer({canvas,context,alpha:true})
+ if(warm)Object.assign(warm.nav,nav)
+ const shadowPhase=warm?.shadowPhase||{value:0}
+ const spill=warm?.spill||spillLight(nav,!gl.extensions.has('EXT_color_buffer_float'))
+ const draw=warm?.draw||ambient(gl,touch,shadowPhase,spill)
  const light=new T.HemisphereLight(0xfffaff,0xffe3c5,1.15),sun=new T.DirectionalLight(0xfff1da,1.95)
  sun.position.set(3.5,13,-2.5)
  sun.castShadow=true
@@ -161,7 +193,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  const cabinetry=createCabinets(model,meshToGate,gates)
  const actions=gates.concat(shades,cabinetry.panels)
  const center=new T.Box3().setFromObject(model).getCenter(new V())
- const orbit=new T.PerspectiveCamera(41,1,.12,28000)
+ const orbit=new T.PerspectiveCamera(41,1,.12,38000)
  const ortho=new T.OrthographicCamera(-9,9,9,-9,.04,100)
  const eye=new T.PerspectiveCamera(50,1,.04,40),eyeHeight=1.58
  const controls=new OrbitControls(orbit,canvas)
@@ -192,17 +224,21 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  })
  // Read the local irradiance baked from the actual fixtures, independent of
  // the key light. Switching modes doesn't recompile shaders, move doors or reset the eye.
- let furniture,editor
+ let furniture,editor,cityTarget=null,cityFramed=false
  const lightSwitch=hit=>furniture?.circuit(hit)??lampCircuit(hit,lighting,lenses)
  const lamps=lightingPanel({rooms,lighting,zones,t,onChange,roomName,
    lightName:raw=>translated(en.lights,raw),
    targetsLamp:e=>lightSwitch(pick(e,true))!=null,
    location:()=>({walk,room,x:eye.position.x,z:eye.position.z}),
-   openPanel:()=>{flight.end();menu(false);release();hideHelp();lastTap=null},
+   openPanel:()=>{book?.close();flight.end();menu(false);release();hideHelp();lastTap=null},
    redraw:()=>refreshLight()
  })
  const circuits={value:lamps.values}
- const district=neighbourhood(scene,garden.outside,touch,site,lamps.values,gl)
+ const district=warm?.district||neighbourhood(scene,garden.outside,touch,site,lamps.values,gl,redraw)
+ if(warm){
+   warm.bus.redraw=redraw
+   district.complete(site.section,lamps.values,garden.outside)
+ }
  const grade=site.grade
  delete site.section
  if(!gl.extensions.has('EXT_color_buffer_float')){
@@ -595,10 +631,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  floorShadow.receiveShadow=true;scene.add(floorShadow)
  const cityDay=new T.Color(.759,1.016,1.274),cityNight=new T.Color(.023,.048,.10)
  const pale=new T.Color(1.82,1.73,1.57),bright=new T.Color(3.45,3.38,3.1)
- controls.minDistance=1.5;controls.maxDistance=3350;controls.minPolarAngle=.0001;controls.maxPolarAngle=PI*.473
- controls.minZoom=.45;controls.maxZoom=12;controls.zoomToCursor=true
- controls.zoomSpeed=1.16;controls.rotateSpeed=.72;controls.panSpeed=.95
- controls.screenSpacePanning=true
+ configure(controls)
  const returning=homeward(controls,redraw)
  controls.addEventListener('change',()=>{
    if(!walk&&!flat){
@@ -608,7 +641,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    }
    if(pristine)redraw();else requestMotion()
  })
- controls.addEventListener('start',()=>{returning.stop();pristine=false;hideHelp()})
+ controls.addEventListener('start',()=>{returning.stop();district.map.aim(null);cityFramed=false;pristine=false;hideHelp()})
  let refinement=0,passIndex=0,stable=false,pendingMotion=false
  // The very first drag after idle should not pay for a still exposure.
  function requestMotion(){pendingMotion=true;redraw()}
@@ -679,7 +712,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      activeUntil=now+110
      clearTimeout(settle);settle=setTimeout(redraw,130)
    }
-   if(progress===98&&primed&&!reduce&&!walk&&!flat)flight.start()
+   if(progress===98&&primed&&!reduce&&!walk&&!flat&&!cityTarget&&!warm)flight.start()
    returning.step(now)
    const lensCamera=flight.active?flight.step(now,night):camera
    const moving=returning.active||flight.active||now<activeUntil
@@ -691,7 +724,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      const near=Math.min(42,Math.max(.12,(d-315)*.016))
      if(near!==orbit.near){orbit.near=near;orbit.updateProjectionMatrix()}
    }
-   const lift=district.update(lensCamera,walk,flat,night,d,homeDistance,controls.target.distanceTo(center))
+   const lift=district.update(lensCamera,walk,flat,night,d,homeDistance,controls.target.distanceTo(center),controls.target,flight.active,returning.active)
    if(district.windows.parent===scene)district.windows.visible=walk
    credit.hidden=flat||walk
    model.visible=walk||flat||lift<.73
@@ -720,11 +753,9 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    if(progress===98){
      // Upload the furnished rooms before the aerial move. Otherwise the
      // first near frame must allocate the full set of interior buffers.
-     if(!primed&&!reduce&&!walk&&!flat){primed=true;redraw();return}
+     if(!primed&&!reduce&&!walk&&!flat&&!cityTarget&&!warm){primed=true;redraw();return}
      advance(100)
-     requestAnimationFrame(()=>{
-       state.hidden=true;$('aside').hidden=false;document.body.classList.add('ready')
-     })
+     requestAnimationFrame(reveal)
    }
    if(!moving&&!dirty)finish()
  }
@@ -815,26 +846,14 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  // End navigation and doors.
  // Cap the long edge field, including ultrawides. Shorter edges are
  // derived from the actual viewport, without vertical correction or warping.
- function lens(long,aspect){
-    const half=Math.tan(T.MathUtils.degToRad(long/2))
-    return T.MathUtils.radToDeg(2*Math.atan(half/Math.max(1,aspect)))
- }
- const maxBufferEdge=Math.min(gl.capabilities.maxTextureSize,gl.getContext().getParameter(gl.getContext().MAX_RENDERBUFFER_SIZE))
  function shape(){
     returning.stop()
-    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h
-    const dpr=Math.min(devicePixelRatio,touch?3:2.5,Math.sqrt((touch?2800000:6400000)/(w*h)),maxBufferEdge/Math.max(w,h))
-    if(gl.getPixelRatio()!==dpr||gl.domElement.width!==Math.floor(w*dpr)||gl.domElement.height!==Math.floor(h*dpr)){
-      gl.setDrawingBufferSize(w,h,dpr)
-      // Three floors the canvas size but rounds the default viewport.
-      // Pin its far edge to the last pixel even at fractional page zoom.
-      gl.setViewport(0,0,canvas.width/dpr,canvas.height/dpr)
-    }
-    eye.aspect=orbit.aspect=ratio
+    const ratio=resizeView(gl,orbit,touch)
+    eye.aspect=ratio
     eye.fov=lens(73+Math.min(5,12*Math.abs(Math.log2(ratio))),ratio)
-    orbit.fov=lens(49+Math.min(16,19*Math.abs(Math.log2(ratio))),ratio)
-    orbit.updateProjectionMatrix();eye.updateProjectionMatrix()
-    if(!walk&&pristine)fit()
+    eye.updateProjectionMatrix()
+    if(!walk&&cityTarget&&cityFramed)placeCamera(orbit,controls,cityTarget)
+    else if(!walk&&pristine)fit()
     else if(flat){
       const span=ortho.top-ortho.bottom
       ortho.left=-span*ratio/2;ortho.right=-ortho.left;ortho.updateProjectionMatrix()
@@ -983,7 +1002,15 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    $('#enter').title=t(walk?'resetRoom':'enter')
    $('#enter').setAttribute('aria-label',walk?t('resetHere',entryName(room,leftBay)):t('enter'))
  }
- function mode(active,isFlat=false){
+ function clearCity(){
+   book?.close()
+   if(!cityTarget)return
+   cityTarget=null;book?.current(null)
+   district.map.aim(null)
+   if(fromLink())bookmark(null)
+ }
+ function mode(active,isFlat=false,retain=false){
+   if(!retain)clearCity()
    returning.stop()
    flight.end()
    lamps.close()
@@ -1015,7 +1042,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    else grab()
  }
  function menu(show){
-   if(show)flight.end()
+   if(show){book?.close();flight.end()}
    lastTap=null
    hideHelp();calibrate();if(show){lamps.close();release()}else if(walk)redraw();list.hidden=!show;chooser.setAttribute('aria-expanded',String(show))
    Array.from(list.children).forEach((b,i)=>b.setAttribute('aria-current',String(walk&&entryIndex()===i)))
@@ -1046,7 +1073,24 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const next={ArrowLeft:i-1,ArrowRight:i+1,ArrowUp:i-columns,ArrowDown:i+columns,Home:0,End:end}
    e.preventDefault();buttons[clamp(next[e.key],0,end)].focus()
  })
+ function visit(place,instant=false){
+   if(editor?.opened)editor.leave()
+   if(walk||flat)mode(false,false,true)
+   flight.end();lamps.close();menu(false);stopMoving();hideHelp();lastTap=null
+   book.close()
+   cityTarget=place;cityFramed=true
+   const origin=place.parent||place.key
+   book.current(origin)
+   district.map.aim({...place,key:origin})
+   pristine=false
+   returning.begin(()=>placeCamera(orbit,controls,place),reduce||instant)
+   bookmark(place)
+   canvas.focus({preventScroll:true});redraw()
+ }
+ ui.visit=visit
+ ui.opening=()=>{flight.end();lamps.close();menu(false);release();hideHelp();lastTap=null}
  function recenter(){
+   clearCity()
    if(editor?.opened){editor.overview();return}
    const jump=walk||flight.active
    const wasFlat=flat
@@ -1058,9 +1102,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    returning.begin(bearing=>fit(wasFlat?0:bearing),reduce||jump)
    redraw()
  }
- const screenMode=presentation($('#fullscreen'),{t,onChange,tip,resize:()=>{
-   stopMoving();calibrate();lastTap=null;shape()
- }})
+ ui.tip=tip
+ ui.resize=()=>{stopMoving();calibrate();lastTap=null;shape()}
  $('#recenter').onclick=recenter
  $('#all').onclick=()=>mode(false)
  $('#plan').onclick=()=>mode(false,true)
@@ -1118,7 +1161,13 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      return
    }
    if(walk&&resumeLook&&e.pointerType==='mouse'){grab();return}
-   if(!hit){lastTap=null;return}
+   if(!hit){
+     if(!walk&&!flat&&!editor?.opened&&district.city.visible&&orbit.position.distanceTo(center)>80){
+       const building=nextSite(district.map.pick(ray),cityTarget)
+       if(building){visit(building);return}
+     }
+     lastTap=null;return
+   }
    if(!walk){
      const p=hit.point
      // Partition first. A closer viewpoint can be on the far side of a wall.
@@ -1283,7 +1332,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    close(){
      camera.clearViewOffset()
      controls.screenSpacePanning=true;controls.zoomToCursor=true
-     controls.maxDistance=3350;controls.maxPolarAngle=PI*.473
+     controls.maxDistance=3650;controls.maxPolarAngle=PI*.473
      if(previous.walk){
        const [x,z]=grid.nearest(previous.eye.x,previous.eye.z)
        eye.position.set(x,heightAt(x,z),z);yaw=previous.yaw;pitch=previous.pitch
@@ -1297,7 +1346,24 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    invalidated(){reflectionDirty=sunDirty=true;redraw()}
  })
  if(DEBUG)globalThis.testView={furniture,editor,district,flight,returning,center,cabinetry,meshToGate,casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
- mode(false)
+ mode(false,false,true)
+ const link=fromLink()
+ if(link)visit(link,true)
+ else if(warm){
+   if(warm.mode==='plan')mode(false,true)
+   else if(warm.mode==='enter')enter(room)
+   else if(warm.mode==='compass')fly()
+   else if(!reduce&&warm.mode!=='all'){
+     orbit.position.copy(warm.eye)
+     controls.target.copy(warm.target);controls.update()
+     recenter()
+   }
+ }
+ window.addEventListener('hashchange',()=>{
+   const p=fromLink()
+   if(p)visit(p)
+   else if(cityTarget)recenter()
+ })
 }
 
 // Day/night control. Keep the scene and the current camera independent.

@@ -75,3 +75,11 @@ https://github.com/lincyin/windcourt/blob/main/web/district.json
 Terrain derived from Mapzen Terrain Tiles on AWS. SRTM terrain data courtesy of the U.S. Geological Survey. GMTED2010 data provided by USGS and NGA.
 https://registry.opendata.aws/terrain-tiles/
 https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+Nanshan skyline and park geometry © OpenStreetMap contributors, ODbL 1.0. Architectural models are interpretive.
+https://www.openstreetmap.org/copyright
+https://github.com/lincyin/windcourt/blob/main/web/metropolis.json
+https://github.com/lincyin/windcourt/blob/main/web/waterside.json
+
+Tencent is a trademark of Tencent Holdings Limited. Its building signage is modelled for identification only. Letterforms adapted from Tencent logo 2017.
+https://commons.wikimedia.org/wiki/File:Tencent_logo_2017.svg
