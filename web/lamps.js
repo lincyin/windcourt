@@ -12,6 +12,10 @@ export function lampCircuit(hit,lighting,spots){
   // Include actual non-emitting housings on the nearest visible surface.
   // Never raycast an invisible selection volume through furniture or walls.
   const {x,y,z}=point
+  // The entire glass face is a touch target for the two narrow inlays.
+  // Leave the picture, hangers and dressing table mirror alone.
+  if((name==='Mirror'||name==='SatinSteel')&&Math.abs(x-1.375)<.002&&
+      Math.abs(z-4.665)<=.276&&Math.abs(y-1.625)<=.406)return 123
   if(y>2.25){
     for(let i=0;i<spots.length;i++){
       const [cx,cy,cz]=spots[i]

@@ -1,3 +1,5 @@
+import {presentation} from './fullscreen.js'
+import {homeward} from './return.js'
 import {approach} from './flight.js'
 import {neighbourhood} from './neighborhood.js'
 import {createCabinets,pantryDrag} from './cabinets.js'
@@ -18,7 +20,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import {createDoorPrompt} from './doors.js'
+import {nearbyDoor} from './doors.js'
 import {createNav} from './nav.js'
 const $=s=>document.querySelector(s)
 let canvas=$('canvas')
@@ -120,12 +122,11 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  model.updateMatrixWorld(true)
  const casements=createCasements(model)
  const garden=makeGarden(scene,site.trees,touch)
- const district=neighbourhood(scene,garden.outside,touch)
+
  const group=n=>model.getObjectByName(n),roof=group('Roof'),upper=group('Upper')
  const gates=model.children.filter(g=>g.userData.openAngle||g.userData.slide).map(g=>({g,from:g.position.clone(),u:0,to:0,box:new T.Box3()}))
  const shades=model.children.filter(g=>g.name.startsWith('Roman')).map(g=>{
    const d={g,u:0,to:0,reach:3.15,box:new T.Box3(),folds:[]}
-   d.prompt=()=>t((d.to?'lower':'raise')+(g.name==='RomanEast'?'Front':'Side'))
    g.traverse(o=>{
      if(!o.isMesh)return
      const geo=o.geometry,lift=geo.getAttribute('_lift'),pos=geo.attributes.position
@@ -153,16 +154,12 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    d.box.setFromObject(d.g)
  }
  const meshToGate=new Map()
- const cabinetry=createCabinets(model,meshToGate,t,gates)
+ const cabinetry=createCabinets(model,meshToGate,gates)
  const actions=gates.concat(shades,cabinetry.panels)
  const center=new T.Box3().setFromObject(model).getCenter(new V())
- const orbit=new T.PerspectiveCamera(41,1,.12,2100)
+ const orbit=new T.PerspectiveCamera(41,1,.12,28000)
  const ortho=new T.OrthographicCamera(-9,9,9,-9,.04,100)
  const eye=new T.PerspectiveCamera(50,1,.04,40),eyeHeight=1.58
- if(!gl.extensions.has('EXT_color_buffer_float')){
-   scene.add(district.windows)
-   eye.far=1550;eye.updateProjectionMatrix()
- }
  const controls=new OrbitControls(orbit,canvas)
  const ray=new T.Raycaster(),dots=[],shell=group('Shell')
  let camera=orbit,walk=false,flat=false,dirty=false,pristine=true,room=1,yaw=0,pitch=0,prev=0,helpTimer
@@ -195,10 +192,17 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    lightName:raw=>translated(en.lights,raw),
    targetsLamp:e=>lampCircuit(pick(e,true),lighting,lenses)!=null,
    location:()=>({walk,room,x:eye.position.x,z:eye.position.z}),
-   openPanel:()=>{flight.end();menu(false);release();hideHelp();doorPrompt.clear();lastTap=null},
+   openPanel:()=>{flight.end();menu(false);release();hideHelp();lastTap=null},
    redraw:()=>refreshLight()
  })
  const circuits={value:lamps.values}
+ const district=neighbourhood(scene,garden.outside,touch,site,lamps.values,gl)
+ const grade=site.grade
+ delete site.section
+ if(!gl.extensions.has('EXT_color_buffer_float')){
+   scene.add(district.windows)
+   eye.far=1550;eye.updateProjectionMatrix()
+ }
  // Keep the direct source colour in sync with the offline irradiance bake.
  const temp=lighting.temperature
  const rgb=k=>new T.Color(...temp.linearRGB[k]).multiplyScalar(.78)
@@ -233,7 +237,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const m=o.material
    lit.add(m)
    if(!o.geometry.getAttribute('_circuit')||!o.geometry.getAttribute('_share')||!o.geometry.getAttribute('_sky')||!o.geometry.getAttribute('_flux'))throw new Error("Missing irradiance")
-   const metal=['Alloy','Chrome','Polished','Brushed','Stainless','Aluminium','BlackGlass','ApplianceGlass','Mirror'].includes(m.name)
+   const metal=['Alloy','Chrome','Polished','Brushed','SatinSteel','Stainless','Aluminium','BlackGlass','ApplianceGlass','Mirror'].includes(m.name)
    const bounce=['Satin','Matte','Gloss','Board','Tile'].includes(m.name)
    const cloth=['Textile','Wool','Loop','Velvet','Fur','Acoustic'].includes(m.name)
    const wood=['Floor','Table','Oak','DarkAsh','BlackBoard'].includes(m.name)
@@ -577,14 +581,22 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  const floorShadow=new T.Mesh(new T.PlaneGeometry(100,100),new T.ShadowMaterial({color:0x75604b,opacity:.075}))
  floorShadow.rotation.x=-PI/2;floorShadow.position.y=new T.Box3().setFromObject(model).min.y-.025
  floorShadow.receiveShadow=true;scene.add(floorShadow)
- const cityDay=new T.Color(1.38,1.61,1.82),cityNight=new T.Color(.023,.048,.10)
+ const cityDay=new T.Color(.759,1.016,1.274),cityNight=new T.Color(.023,.048,.10)
  const pale=new T.Color(1.82,1.73,1.57),bright=new T.Color(3.45,3.38,3.1)
- controls.minDistance=1.5;controls.maxDistance=620;controls.minPolarAngle=.0001;controls.maxPolarAngle=PI*.473
+ controls.minDistance=1.5;controls.maxDistance=3350;controls.minPolarAngle=.0001;controls.maxPolarAngle=PI*.473
  controls.minZoom=.45;controls.maxZoom=12;controls.zoomToCursor=true
  controls.zoomSpeed=1.16;controls.rotateSpeed=.72;controls.panSpeed=.95
  controls.screenSpacePanning=true
- controls.addEventListener('change',()=>{if(pristine)redraw();else requestMotion()})
- controls.addEventListener('start',()=>{pristine=false;hideHelp()})
+ const returning=homeward(controls,redraw)
+ controls.addEventListener('change',()=>{
+   if(!walk&&!flat){
+     // Do not let a long pan or pinch take the camera below street level.
+     const dy=Math.max(grade+.8-controls.target.y,grade+1.1-orbit.position.y)
+     if(dy>0){controls.target.y+=dy;orbit.position.y+=dy}
+   }
+   if(pristine)redraw();else requestMotion()
+ })
+ controls.addEventListener('start',()=>{returning.stop();pristine=false;hideHelp()})
  let refinement=0,passIndex=0,stable=false,pendingMotion=false
  // The very first drag after idle should not pay for a still exposure.
  function requestMotion(){pendingMotion=true;redraw()}
@@ -650,26 +662,30 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      if(destination||keys.size>1||keys.size===1&&!keys.has('ShiftLeft'))redraw()
      view()
    }
-   doorPrompt.update(now,walk&&list.hidden&&!lamps.opened)
    if(dirty||recent||pendingMotion){
      pendingMotion=false
      activeUntil=now+110
      clearTimeout(settle);settle=setTimeout(redraw,130)
    }
    if(progress===98&&primed&&!reduce&&!walk&&!flat)flight.start()
+   returning.step(now)
    const lensCamera=flight.active?flight.step(now,night):camera
-   const moving=flight.active||now<activeUntil
+   const moving=returning.active||flight.active||now<activeUntil
    camera.updateMatrixWorld()
    if(destination||!waypoint.hidden)positionWaypoint()
    compass(lensCamera)
    const d=lensCamera.position.distanceTo(controls.target)
-   const lift=district.update(lensCamera,walk,flat,night,d,homeDistance)
+   if(lensCamera===orbit){
+     const near=Math.min(42,Math.max(.12,(d-315)*.016))
+     if(near!==orbit.near){orbit.near=near;orbit.updateProjectionMatrix()}
+   }
+   const lift=district.update(lensCamera,walk,flat,night,d,homeDistance,controls.target.distanceTo(center))
    if(district.windows.parent===scene)district.windows.visible=walk
    credit.hidden=flat||walk
    model.visible=walk||flat||lift<.73
    garden.update(lensCamera,walk,flat,night)
    if(!walk&&!flat){
-     garden.grove.visible=lift<.57
+     garden.grove.visible=false
      floorShadow.visible=false
    }
    scene.background=flat||walk?(night?(walk?dusk:dim):(walk?bright:pale)):(night?cityNight:cityDay)
@@ -792,6 +808,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  }
  const maxBufferEdge=Math.min(gl.capabilities.maxTextureSize,gl.getContext().getParameter(gl.getContext().MAX_RENDERBUFFER_SIZE))
  function shape(){
+    returning.stop()
     const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),ratio=w/h
     const dpr=Math.min(devicePixelRatio,touch?3:2.5,Math.sqrt((touch?2800000:6400000)/(w*h)),maxBufferEdge/Math.max(w,h))
     if(gl.getPixelRatio()!==dpr||gl.domElement.width!==Math.floor(w*dpr)||gl.domElement.height!==Math.floor(h*dpr)){
@@ -811,9 +828,9 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
     }
     redraw()
  }
- function fit(){
+ function fit(bearing){
    const w=canvas.clientWidth,h=canvas.clientHeight,ratio=w/h
-   const tilt=flat?.0001:ratio>.98?.535:.43, az=flat?0:ratio>.98?-.43:-.16
+   const tilt=flat?.0001:ratio>.98?.535:.43, az=flat?0:bearing??(ratio>.98?-.43:-.16)
    camera.position.setFromSphericalCoords(30,tilt,az).add(center)
    controls.target.copy(center);camera.zoom=1;controls.update()
    camera.updateMatrixWorld(true)
@@ -830,10 +847,12 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      hiX=Math.max(hiX,v.x+x*z);loX=Math.min(loX,v.x-x*z)
      hiY=Math.max(hiY,v.y+top*z);loY=Math.min(loY,v.y-btm*z)
    }
-   const distance=Math.max((hiX-loX)/(2*x),(hiY-loY)/(top+btm))*1.012
+   const centered=bearing!==undefined
+   const distance=(centered?Math.max(hiX/x,-loX/x,hiY/top,-loY/btm):Math.max((hiX-loX)/(2*x),(hiY-loY)/(top+btm)))*1.012
    if(!flat)homeDistance=distance
    const offset=new V((hiX+loX)/2,(hiY+loY+(btm-top)*distance)/2,0).applyQuaternion(camera.quaternion)
-   controls.target.copy(center).add(offset)
+   controls.target.copy(center)
+   if(!centered)controls.target.add(offset)
    if(flat){
      ortho.left=-distance*ratio;ortho.right=-ortho.left;ortho.top=distance;ortho.bottom=-distance
      ortho.updateProjectionMatrix()
@@ -952,6 +971,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    $('#enter').setAttribute('aria-label',walk?t('resetHere',entryName(room,leftBay)):t('enter'))
  }
  function mode(active,isFlat=false){
+   returning.stop()
    flight.end()
    lamps.close()
    walk=active;flat=isFlat;stopMoving();pristine=true;resumeLook=false
@@ -983,7 +1003,6 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  function menu(show){
    if(show)flight.end()
    lastTap=null
-   doorPrompt.clear()
    hideHelp();calibrate();if(show){lamps.close();release()}else if(walk)redraw();list.hidden=!show;chooser.setAttribute('aria-expanded',String(show))
    Array.from(list.children).forEach((b,i)=>b.setAttribute('aria-current',String(walk&&entryIndex()===i)))
  }
@@ -1013,6 +1032,21 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const next={ArrowLeft:i-1,ArrowRight:i+1,ArrowUp:i-columns,ArrowDown:i+columns,Home:0,End:end}
    e.preventDefault();buttons[clamp(next[e.key],0,end)].focus()
  })
+ function recenter(){
+   const jump=walk||flight.active
+   const wasFlat=flat
+   if(jump)mode(false)
+   lamps.close();menu(false);stopMoving();hideHelp();lastTap=null
+   // The cube still restores the original composition. The locator keeps
+   // the current compass heading with the actual pivot at the home centre.
+   pristine=false
+   returning.begin(bearing=>fit(wasFlat?0:bearing),reduce||jump)
+   redraw()
+ }
+ const screenMode=presentation($('#fullscreen'),{t,onChange,tip,resize:()=>{
+   stopMoving();calibrate();lastTap=null;shape()
+ }})
+ $('#recenter').onclick=recenter
  $('#all').onclick=()=>mode(false)
  $('#plan').onclick=()=>mode(false,true)
  $('#enter').onclick=()=>enter(room,!walk,leftBay)
@@ -1052,14 +1086,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    else d.to=+!d.to
    lastTap=null;destination=null;hideHelp();redraw()
  }
- const doorPrompt=createDoorPrompt({canvas,eye,gates:actions,meshToGate,pick,activate,
-   label:d=>d.prompt?.()||t(d.to?'close':'open',d.g.userData.label?translated(en.doors,d.g.userData.label):t('door'))
- })
  onChange(()=>{
    roomLabel()
    Array.from(list.children).forEach((el,i)=>{el.textContent=entryName(entries[i].i,entries[i].left)})
    if(lastTap&&help.classList.contains('show'))help.textContent=t(help.dataset.text,entryName(lastTap.i,lastTap.left))
-   doorPrompt.relabel()
  })
  function tap(e){
    const t=performance.now(),hit=pick(e,true)
@@ -1153,6 +1183,11 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  window.addEventListener('keydown',e=>{
    if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.isComposing)return
    if(e.code!=='Escape'&&e.target?.matches?.('select,input,textarea,[contenteditable]'))return
+   if(e.code==='KeyF'&&e.shiftKey&&!$('#fullscreen').hidden&&document.body.classList.contains('ready')){
+     e.preventDefault()
+     if(!e.repeat)screenMode.toggle()
+     return
+   }
    if(e.code==='KeyL'&&!e.isComposing&&!e.shiftKey){
      e.preventDefault();if(!e.repeat)lamps.toggle(true);return
    }
@@ -1164,16 +1199,20 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    if(e.code==='Escape'){
      if(e.repeat)return
      if(locked()||pending){release();return}
+     if(screenMode.active())return
      if(!list.hidden){menu(false);chooser.focus()}else mode(false)
-   }else if(e.code==='Home')mode(false)
+   }else if(e.code==='Home'){e.preventDefault();if(!e.repeat)recenter()}
    else if(e.code==='Digit1')mode(false)
    else if(e.code==='Digit2')mode(false,true)
    else if(e.code==='Digit3')enter(room,!walk,leftBay)
-   else if(walk&&list.hidden&&e.code==='KeyF'&&!e.repeat&&!e.isComposing){
-     if(doorPrompt.trigger())e.preventDefault()
+   else if(walk&&list.hidden&&e.code==='KeyF'&&!e.shiftKey&&!e.repeat&&!e.isComposing){
+     view()
+     const door=nearbyDoor({canvas,eye,gates:actions,meshToGate,pick})
+     if(door){e.preventDefault();activate(door)}
    }
    else if(walk&&list.hidden&&/^(Key[WASDQE]|ShiftLeft|Arrow(Left|Right|Up|Down))$/.test(e.code)){e.preventDefault();hideHelp();keys.add(e.code);redraw()}
    else if(!walk&&list.hidden&&!lamps.opened){
+     if(e.code.startsWith('Arrow')||e.code==='Equal'||e.code==='Minus')returning.stop()
      if(e.code==='Equal'||e.code==='Minus'){const factor=e.code==='Equal'?1.2:1/1.2
        if(flat){ortho.zoom=clamp(ortho.zoom*factor,controls.minZoom,controls.maxZoom);ortho.updateProjectionMatrix()}
        else orbit.position.sub(controls.target).divideScalar(factor).add(controls.target)
@@ -1204,10 +1243,10 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    flight.end();e.stopImmediatePropagation();e.preventDefault()
  },{capture:true,passive:false})
  window.addEventListener('keydown',e=>{
-   if(!flight.active||e.code!=='Escape')return
+   if(!flight.active||e.code!=='Escape'||screenMode.active())return
    flight.end();e.stopImmediatePropagation();e.preventDefault()
  },true)
- if(DEBUG)globalThis.testView={district,flight,cabinetry,meshToGate,casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
+ if(DEBUG)globalThis.testView={district,flight,returning,center,cabinetry,meshToGate,casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
  mode(false)
 }
 

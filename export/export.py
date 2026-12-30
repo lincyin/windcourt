@@ -237,6 +237,9 @@ kind['ux-papers']='Papers'
 finishes['Desktop']=(.53,0,1)
 kind['studio-wallpaper']='Desktop'
 kind['mirror-chrome']='Polished'
+kind['satin-steel-47']='SatinSteel'
+finishes['SatinSteel']=(.426,.925,1)
+kind['vanity-light-47']='Light'
 kind.update(dict.fromkeys(('nickel08','gunmetal','steel','brass','bronze','njj-metal'),'Brushed'))
 kind.update({'H3349 ST19':'Board','oak':'Table','twill':'Wool','tweed':'Wool','check':'Wool',
     'blue':'Velvet','boucle':'Loop','rug':'Loop','catlight':'Fur','catfur':'Fur','catdark':'Fur'})

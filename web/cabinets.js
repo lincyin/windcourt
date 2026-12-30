@@ -73,7 +73,7 @@ function detach(d,moving){
  }
 }
 
-export function createCabinets(model,meshToGate,t,gates){
+export function createCabinets(model,meshToGate,gates){
  const groups=new Map(),byKey=new Map(),panels=[],blockers=new Set()
  const target=new Vector3(),v=new Vector3(),bounds=new Box3()
  for(const g of model.children){
@@ -84,8 +84,7 @@ export function createCabinets(model,meshToGate,t,gates){
    const from=g.position.clone(),travel=new Vector3(...f.travel)
    const kind=key.startsWith('Freeze')?'freezer':key.endsWith('Service')?'hatch':key==='WasherDose'?'dispenser':key==='DryerTank'?'tank':f.kind
    const d={g,f,key,kind,box,from,travel,reach:1.52,chunks:[],conflicts:[],u:0,to:0,separate:false}
-   d.prompt=()=>t(d.to?'close':'open',t(kind))
-   // Use the front, not a rear hinge or drawer return, as the prompt.
+   // Interaction and clearance bounds follow the visible appliance front.
    if(key==='Dishwasher'||kind==='washer'||kind==='dryer'){
      const full=bounds.setFromObject(g,true).translate(v.copy(from).negate())
      if(key==='Dishwasher'){box.min.y=full.min.y;box.max.y=full.max.y}

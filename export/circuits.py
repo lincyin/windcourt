@@ -7,7 +7,11 @@ from scipy import sparse
 def rig(original):
     # Align the preview proxy sources with the finished cabinetry. Reuse
     # the spectral and angular calibration of the existing task lights.
-    lamps=[dict(a) for a in original]
+    # Last two evening emitters light the same suspended mirror. Preserve
+    # existing channel identities and sum both strips onto the same switch.
+    mirror=[dict(a) for a in original if a['collection']=='96.4']
+    assert len(mirror)==2
+    lamps=[dict(a) for a in original if a['collection']!='96.4']
     assert len(lamps)==118
     def line(p,u,d,watts):
         return dict(original[111],p=p,u=u,v=[0,0,0],dir=d,energy=watts,angle=2.49)
@@ -21,7 +25,7 @@ def rig(original):
         # The study table lamp has a recessed disk under the chrome cap.
         dict(original[116],p=[-2.515,2.127,3.979],u=[.08,0,0],v=[0,0,.08],
              dir=[0,-1,0],energy=.91,angle=2.42)]
-    return [(i,a) for i,a in enumerate(lamps) if not a['name'].startswith(('夜间','薄暮'))]+[
+    return [(123,a) for a in mirror]+[(i,a) for i,a in enumerate(lamps) if not a['name'].startswith(('夜间','薄暮'))]+[
         (118,line([4.236,1.205,z],[0,1.19,0],[-.77,0,sign*.638],2.14))
         for z,sign in [(-4.704,1),(-.636,-1)]]+[
         (79,line([-.842,.144,.243],[.344,0,0],[0,-.78,.626],.42)),

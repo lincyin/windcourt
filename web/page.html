@@ -11,6 +11,8 @@
 <meta property="og:title" content="Windcourt">
 <meta property="og:site_name" content="Windcourt">
 <meta name="application-name" content="Windcourt">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Windcourt">
 <link rel="icon" href="data:,">
 <style>
@@ -61,14 +63,6 @@ body.looking nav{visibility:hidden}
 body.looking:after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:4px;height:4px;border-radius:50%;background:#fffe;box-shadow:0 0 2px 1px #1c1a1866;pointer-events:none}
 body.looking #help{bottom:8px}
 #help{white-space:normal;width:max-content;max-width:92vw;text-align:center}
-#doorAction{position:absolute;transform:translate(-50%,-50%);min-height:44px;padding:0 15px;gap:8px;white-space:nowrap;background:#292b28ed;color:#fff;box-shadow:0 2px 10px #0002;border:1px solid #ffffff42;left:50%;top:50%;margin:0}
-#doorAction kbd{font:500 12px/19px -apple-system,BlinkMacSystemFont,sans-serif;min-width:20px;border:1px solid #ffffff61;border-radius:5px;color:#fffd}
-#doorAction svg{height:18px;width:18px}
-#doorAction:focus-visible{outline:2px solid #fff;box-shadow:0 0 0 5px #373d33}
-@media(hover:hover) and (pointer:fine){#doorAction:hover{background:#111310}}
-@media(pointer:coarse){#doorAction kbd{display:none}}
-#doorAction:active{background:#101110}
-body.looking #doorAction{pointer-events:none}
 #panel{position:absolute;bottom:calc(100% + 10px);width:min(280px,92vw);max-height:min(425px,calc(100dvh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));padding:0 6px 6px;display:flex;flex-direction:column;border-radius:20px;overflow:hidden;background:#fffefaFA;--sub:#73716a}
 #panel header{display:flex;align-items:center;height:52px;flex:none;gap:10px;border-bottom:1px solid var(--line);margin:0 6px 4px;padding-left:6px}
 #panel header label{position:relative;font-size:15px;font-weight:600;line-height:44px}
@@ -121,7 +115,6 @@ body.night #switch-list [aria-checked=true] i:before{background:#392d1d}
 @media(prefers-reduced-motion:reduce){#switch-list i:before{transition:none}}
 /* Reserve space for longer names without shrinking the touch targets. */
 #switch-list i,button svg,#lit-count{flex:none}
-#doorAction{max-width:calc(100vw - 16px);height:auto;padding-block:8px;white-space:normal;text-wrap:balance}
 :lang(en) #rooms{width:min(420px,94vw);grid-template-columns:repeat(3,minmax(0,1fr))}
 :lang(en) #rooms button{line-height:1.22;text-wrap:balance;padding-inline:4px;min-height:44px;height:auto}
 :lang(en) #panel{width:min(338px,95vw)}
@@ -166,21 +159,40 @@ body:not(.ready) #map-credit{display:none}body.night #map-credit{background:#191
 @media(max-width:690px){#map-credit{padding-top:2px;padding-bottom:max(1px,env(safe-area-inset-bottom));font-size:9px}}
 @media(hover:hover){#map-credit:hover{text-decoration:underline}}
 body.approach canvas{cursor:pointer}
+#view-tools{position:absolute;z-index:1;top:calc(max(20px,env(safe-area-inset-top)) + 84px);right:calc(max(20px,env(safe-area-inset-right)) + 15px);display:grid;gap:8px}
+#view-tools button{width:44px;color:#423f39;background:#fffffdef;box-shadow:0 2px 8px #24190910,0 0 0 1px #30261612;padding:0}
+#view-tools svg{width:22px;height:22px;stroke-width:1.65}
+#fullscreen[data-active=false] .contract,#fullscreen[data-active=true] .expand{display:none}
+body.night #view-tools button{background:#222326e8;color:#eeece7;box-shadow:0 0 0 1px #ffffff2b}
+body:not(.ready) #view-tools,body:not(.ready) #compass,body.looking #view-tools{visibility:hidden}
+@media(max-width:540px),(max-height:520px){#view-tools{top:calc(max(13px,env(safe-area-inset-top)) + 70px);right:calc(max(13px,env(safe-area-inset-right)) + 8.5px)}}
+@media(max-height:316px){#view-tools{top:calc(max(13px,env(safe-area-inset-top)) + 8.5px);right:calc(max(13px,env(safe-area-inset-right)) + 70px);grid-auto-flow:column}}
+@media(hover:hover){body:not(.night) #view-tools button:hover{background:#fff}body.night #view-tools button:hover{background:#38393d}}
+#view-tools button:active svg{opacity:.58}
+#view-tools button:focus-visible,#compass:focus-visible{outline:2px solid #648ecc;outline-offset:3px}
 </style></head>
 <body>
-<canvas data-label="canvas" tabindex="0"></canvas>
+<canvas data-label="canvas" tabindex="0" aria-keyshortcuts="F"></canvas>
 <div id="waypoint" hidden aria-hidden="true"></div>
 <div id="state" role="progressbar" aria-labelledby="stage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
   <div class="readout"><span id="stage" data-text="loading">Loading model</span><span id="percent">0%</span></div>
   <span class="track"><span id="amount"></span></span>
 </div>
-<button id="doorAction" type="button" aria-keyshortcuts="F" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h14v17M6 4l8-2v20l-8-1M11 12v1"/></svg><span aria-live="polite"></span><kbd aria-hidden="true">F</kbd></button>
 <button type="button" id="compass"><div aria-hidden="true">
 <svg viewBox="0 0 74 74"><circle cx="37" cy="37" r="26.5" stroke="currentColor" stroke-opacity=".38" stroke-width="1.35" stroke-linecap="round" stroke-dasharray="0.12 41.506" transform="rotate(45 37 37)" fill="none"/>
 <path fill="currentColor" opacity=".5" d="M32.6 37 37 55 41.4 37 37 39Z"/>
 <path fill="var(--north)" d="M32.6 37 37 19 41.4 37 37 35Z"/>
 <circle fill="currentColor" cx="37" cy="37" r="1.5"/></svg><span></span><span></span><span></span><span></span>
 </div></button>
+<div id="view-tools">
+<button type="button" id="recenter" aria-keyshortcuts="Home" data-label="center" data-tip="centerTip">
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><path d="M6.45 11.45 12 6.8l5.55 4.65m-9.88-.65v5.94h8.66V10.8M12 14v2.6"/></svg></button>
+<button type="button" id="fullscreen" aria-keyshortcuts="Shift+F" hidden>
+<svg aria-hidden="true" viewBox="0 0 24 24">
+<path class="expand" d="M14.5 4H20v5.5M20 4l-6.1 6.1M9.5 20H4v-5.5M4 20l6.1-6.1M4 8V4h4m8 16h4v-4"/>
+<path class="contract" d="M20 9.5h-5.5V4M14.5 9.5l6-6M4 14.5h5.5V20M9.5 14.5l-6 6M4 8h4V4m8 16v-4h4"/>
+</svg></button>
+</div>
 <a id="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" hidden>© OpenStreetMap</a>
 <aside hidden>
 <div id="help" role="status"></div>

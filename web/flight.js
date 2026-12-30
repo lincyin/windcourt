@@ -1,14 +1,9 @@
 import * as T from 'three'
+import {field} from './weather.js'
 
 // Two decks of clouds at world heights. Looking down through moving gaps
 // gives independent parallax at both depths, with no screen-space wipe.
 function clouds(){
- let seed=1944
- const pixels=new Uint8Array(256*256)
- for(let i=0;i<pixels.length;i++)pixels[i]=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>24
- const field=new T.DataTexture(pixels,256,256,T.RedFormat)
- field.wrapS=field.wrapT=T.RepeatWrapping
- field.magFilter=field.minFilter=T.LinearFilter;field.needsUpdate=true
  const mat=new T.ShaderMaterial({
   transparent:true,depthWrite:false,depthTest:false,
   uniforms:{field:{value:field},evening:{value:0}},
@@ -35,15 +30,18 @@ function clouds(){
     }
     void main(){
       vec3 v=normalize(direction);
-      vec2 slope=v.xz/max(.17,-v.y);
-      vec2 a=cameraPosition.xz+slope*(cameraPosition.y-270.);
-      vec2 b=cameraPosition.xz+slope*(cameraPosition.y-126.);
-      float hi=smoothstep(.388,.68,cloud(a*.012+3.7))*smoothstep(236.,332.,cameraPosition.y);
-      float lo=smoothstep(.473,.709,cloud(b*.018-13.))*smoothstep(103.,200.,cameraPosition.y);
-      float density=1.-(1.-hi)*(1.-lo*.89);
+      // Fade at grazing angles. Clamping the projection alone would turn
+      // the horizon into vertical streaks on portrait screens.
+      float grazing=smoothstep(.014,.327,-v.y);
+      vec2 slope=v.xz/max(.028,-v.y);
+      vec2 a=cameraPosition.xz+slope*(cameraPosition.y-505.);
+      vec2 b=cameraPosition.xz+slope*(cameraPosition.y-378.);
+      float hi=smoothstep(.388,.68,cloud(a*.012+3.7))*smoothstep(505.,668.,cameraPosition.y);
+      float lo=smoothstep(.473,.709,cloud(b*.018-13.))*smoothstep(378.,529.,cameraPosition.y);
+      float density=(1.-(1.-hi)*(1.-lo*.79))*grazing;
       vec3 c=mix(vec3(.88,1.09,1.32),vec3(3.42,3.36,3.25),hi*.73+lo*.27);
       c=mix(c,c*vec3(.018,.027,.056),evening);
-      gl_FragColor=vec4(c,density*.77);
+      gl_FragColor=vec4(c,density*.79);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
@@ -72,23 +70,23 @@ export function approach(scene,orbit,target,redraw){
    if(!active)return orbit
    if(time!==null)elapsed+=Math.min(100,Math.max(0,now-time))
    time=now
-   const t=Math.min(1,elapsed/6550)
+   const t=Math.min(1,elapsed/7450)
    if(t>=1){end();return orbit}
    const ease=t*t*(3-2*t)
    polar.setFromVector3(delta.copy(orbit.position).sub(target))
    const progress=ease
-   const d=polar.radius*Math.pow(Math.max(2,820/polar.radius),1-progress)
+   const d=polar.radius*Math.pow(Math.max(2,1920/polar.radius),1-progress)
    camera.copy(orbit,false)
    camera.fov+=7*(1-ease)
    camera.near=Math.max(.12,(d-100)*.018)
    camera.updateProjectionMatrix()
-   const tilt=polar.phi+(.785-polar.phi)*(1-ease)+.219*Math.sin(Math.PI*ease)
-   camera.position.setFromSphericalCoords(d,tilt,polar.theta-1.26*(1-T.MathUtils.smoothstep(t,.21,.98))).add(target)
+   const tilt=polar.phi+(1.219-polar.phi)*(1-ease)+.041*Math.sin(Math.PI*ease)
+   camera.position.setFromSphericalCoords(d,tilt,T.MathUtils.lerp(-.826,polar.theta,T.MathUtils.smoothstep(t,.12,.96))-.37*Math.sin(Math.PI*ease)).add(target)
    camera.lookAt(target);camera.updateMatrixWorld()
-   sky.visible=camera.position.y>103
+   sky.visible=camera.position.y>378
    sky.material.uniforms.evening.value=+night
    redraw()
    return camera
  }
- return {start,end,step,get active(){return active},get progress(){return elapsed/6550}}
+ return {start,end,step,get active(){return active},get progress(){return elapsed/7450}}
 }

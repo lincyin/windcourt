@@ -1,3 +1,4 @@
+import {section} from './section.mjs'
 import {readHouse} from './scene.mjs'
 import fs from 'node:fs'
 import {build} from 'esbuild'
@@ -11,7 +12,9 @@ fs.mkdirSync(dst,{recursive:true})
 const rooms=JSON.parse(fs.readFileSync('rooms.json')),nav=fs.existsSync('nav.json')?JSON.parse(fs.readFileSync('nav.json')):null
 const lighting=JSON.parse(fs.readFileSync('lighting.json')),zones=JSON.parse(fs.readFileSync('zones.json'))
 const en=JSON.parse(fs.readFileSync('en.json'))
-const cfg=Buffer.from(JSON.stringify({rooms,nav,lighting,zones,en,site:JSON.parse(fs.readFileSync('site.json'))})),glb=readHouse()
+const glb=readHouse(),survey=JSON.parse(fs.readFileSync('site.json'))
+survey.section=await section(glb)
+const cfg=Buffer.from(JSON.stringify({rooms,nav,lighting,zones,en,site:survey}))
 const header=Buffer.alloc(4); header.writeUInt32LE(cfg.length)
 const packet=Buffer.concat([header,cfg,glb])
 if(site && !nav)throw new Error('Missing navigation data')
@@ -31,6 +34,7 @@ const notices=['three/LICENSE','meshoptimizer/LICENSE.md'].map(path=>fs.readFile
 if(site)notices.push('fflate (https://github.com/101arrowz/fflate)\n'+
   notices[1].replace(/^Copyright .*$/m,'Copyright (c) 2020 Arjun Barrett'))
 notices.push('Local map geometry © OpenStreetMap contributors, ODbL 1.0. Building heights and architectural details include estimates.\nhttps://www.openstreetmap.org/copyright\nhttps://github.com/lincyin/windcourt/blob/main/web/district.json')
+notices.push('Terrain derived from Mapzen Terrain Tiles on AWS. SRTM terrain data courtesy of the U.S. Geological Survey. GMTED2010 data provided by USGS and NGA.\nhttps://registry.opendata.aws/terrain-tiles/\nhttps://github.com/tilezen/joerd/blob/master/docs/attribution.md')
 fs.writeFileSync(dst+'NOTICE.txt',notices.join('\n\n'))
 if(site){
  // Leave only the currently referenced packet in the generated Pages directory.

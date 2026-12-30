@@ -84,7 +84,7 @@ def main():
     finally:
         ctx.window.scene = original
         ctx.view_layer.update()
-    assert len(rigs["D01"]) == 91 and len(rigs["N01"]) == 118
+    assert len(rigs["D01"]) == 91 and len(rigs["N01"]) == 120
     assert sum(r["collection"] == "96.1" for r in rigs["N01"]) == 55
     assert sum(r["collection"] == "97.1" for r in rigs["D01"]) == 11
     text = json.dumps(rigs, ensure_ascii=False, allow_nan=False, indent=2) + "\n"

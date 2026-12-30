@@ -6,7 +6,7 @@ import {bearing} from './compass.js'
 import {makeGarden} from './garden.js'
 import {createCasements} from './casements.js'
 
-const {trees,north}=JSON.parse(fs.readFileSync('site.json'))
+const {trees,north,grade}=JSON.parse(fs.readFileSync('site.json'))
 const camera=new T.PerspectiveCamera()
 const [u,v]=north
 assert(Math.abs(Math.hypot(u,v)-1)<1e-6)
@@ -181,8 +181,46 @@ for(const [k,list] of Object.entries({roads:district.roads,blocks:district.block
   }
 }
 assert(district.home.length>=8&&district.home.every(Number.isFinite))
+// Measure the actual exterior batches, including roof details. There
+// must be no geometry above the open home even in the farthest orbit.
+const {residences}=await import('./residences.js')
+const {waterfront}=await import('./landmark.js')
+const {skyline}=await import('./skyline.js')
+const {within}=await import('./massing.js')
+const [estate,base,wing]=residences(district,{},'',grade)
+const landmark=waterfront(district.landmark,{},'',grade)
+const city=skyline(district,{},'',grade)
+const triangles=m=>m.geometry.index.count/3
+for(const m of [estate,base,wing,landmark,...city.children]){
+  const g=m.geometry
+  g.computeBoundingBox()
+  assert(g.attributes.position.array.every(Number.isFinite),m.name)
+  assert(g.index.array.every(i=>i<g.attributes.position.count),m.name)
+}
+assert(grade< -11&&grade> -14)
+for(const m of [base,wing]){
+  const {min,max}=m.geometry.boundingBox
+  assert(Math.abs(min.y-grade)<.001&&max.y<=2.81)
+}
+assert(wing.geometry.boundingBox.min.z>6)
+assert(landmark.geometry.boundingBox.max.y-grade>240)
+const links=district.landmark.slice(3)
+assert.equal(links.length,3)
+for(let i=1;i<links.length;i++)assert(links[i][0]>links[i-1][1])
+assert(triangles(landmark)<10000)
+assert(city.children.length<=50&&city.children.reduce((n,o)=>n+triangles(o),0)<50000)
+const ground=JSON.parse(fs.readFileSync('relief.json'))
+assert(ground.vertices.every(Number.isFinite)&&ground.indices.length/3<5000)
+assert(ground.indices.every(i=>i>=0&&i<ground.vertices.length/3))
+for(const k of ['water','park','lake','bayBridge','main','avenues','channels']){
+  assert(district.bay[k].length>0)
+  for(const path of district.bay[k]){
+    assert(path.length%2===0&&path.length>=4&&path.every(Number.isFinite))
+    if(k==='water')assert(!within(path,0,0))
+  }
+}
 const {approach}=await import('./flight.js')
-const flyScene=new T.Scene(),orbit=new T.PerspectiveCamera(39,1.4,.12,2100)
+const flyScene=new T.Scene(),orbit=new T.PerspectiveCamera(39,1.4,.12,28000)
 const target=new T.Vector3(0,1,0)
 orbit.position.set(-5,18,11)
 orbit.lookAt(target)
@@ -192,7 +230,7 @@ try{
   const flight=approach(flyScene,orbit,target,()=>{})
   flight.start()
   let last=Infinity
-  for(let i=0;i<=410;i++){
+  for(let i=0;i<=490;i++){
     const lens=flight.step(i*16,i>120),dist=lens.position.distanceTo(target)
     if(!i)assert(lens.position.y>450)
     assert(dist<=last+.00001)
@@ -201,7 +239,7 @@ try{
     last=dist
   }
   assert(!flight.active)
-  assert.equal(flight.step(7000,false),orbit)
+  assert.equal(flight.step(8000,false),orbit)
   flight.start();flight.end()
   assert(!flight.active&&flyScene.children.every(o=>!o.visible))
 }finally{

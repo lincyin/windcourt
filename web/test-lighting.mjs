@@ -135,6 +135,10 @@ for(const mesh of root.listMeshes())for(const primitive of mesh.listPrimitives()
 }
 assert.equal(textured.size,0)
 assert.deepEqual(affected,wanted)
+assert(diffusers.has(123),'The two integrated mirror lights must share a switch')
+assert(lamps[13].some(([id])=>id===123))
+const surround=root.listMaterials().find(m=>m.getName()==='SatinSteel')
+assert(surround&&surround.getMetallicFactor()>.87&&surround.getRoughnessFactor()>.37)
 for(let i=0;i<roof.spots.length;i++)assert(diffusers.has(i))
 for(let i of coves)assert(diffusers.has(i))
 console.log(vertices,'vertices,',wanted.size,'circuits,',roof.spots.length,'recessed spots,',coves.length,'coves')
@@ -163,6 +167,11 @@ assert.equal(select('Oak',5.647,.92,-4.126),116)
 assert.equal(select('Satin',1.77,.3,5.815),undefined)
 assert.equal(select('Smoke',1.6,1.22,1.41),undefined)
 assert.equal(select('Floor',-3.13,0,1.84),undefined)
+assert.equal(select('Mirror',1.375,1.625,4.665),123)
+assert.equal(select('SatinSteel',1.374,1.625,4.929),123)
+assert.equal(select('Canvas',1.425,1.625,4.665),undefined)
+assert.equal(select('Mirror',1.097,1.025,5.38),undefined)
+assert.equal(select('SatinSteel',1.388,2.26,4.92),undefined)
 assert.equal(lampCircuit(null,config,roof.spots),undefined)
 for(const [i,[x,y,z]] of roof.spots.entries()){
   assert.equal(select('Downlight',x,y,z,i),i)
@@ -197,3 +206,32 @@ for(const node of root.listNodes()){
 }
 assert(deckFaces>0&&longest<.08,'Long lighting interpolation span on quartz deck: '+longest)
 console.log('Countertop light sampling spans up to',Math.round(1000*longest),'mm')
+
+// Check both outer edges on the decoded model, after vertex packing.
+// Also verify that both opal inlays share the plane of the silver.
+const vanity={frame:[],left:[],right:[],stripA:[],stripB:[],glass:[]}
+for(const node of root.listNodes())for(const primitive of node.getMesh()?.listPrimitives()||[]){
+  const material=primitive.getMaterial().getName()
+  if(!['SatinSteel','Light','Mirror'].includes(material))continue
+  const M=node.getWorldMatrix(),pos=primitive.getAttribute('POSITION')
+  const channels=primitive.getAttribute('_CIRCUIT').getArray()
+  for(let i=0;i<pos.getCount();i++){
+    if(material==='Light'&&channels[4*i]!==123)continue
+    const [a,b,c]=pos.getElement(i,[])
+    const [x,y,z]=[0,1,2].map(k=>1000*(M[k]*a+M[k+4]*b+M[k+8]*c+M[k+12]))
+    if(Math.abs(x-1400)>35||Math.abs(z-4665)>285)continue
+    const left=z<4665
+    const part=material==='Light'?(left?'stripA':'stripB'):
+      material==='Mirror'?'glass':y>2031?(left?'left':'right'):'frame'
+    vanity[part].push([x,y,z])
+  }
+}
+const edge=(k,axis,fn)=>fn(...vanity[k].map(p=>p[axis]))
+for(const [side,fn] of [['left',Math.min],['right',Math.max]]){
+  assert(Math.abs(edge(side,2,fn)-edge('frame',2,fn))<.15)
+}
+for(const k of ['stripA','stripB']){
+  assert(Math.abs(edge(k,1,Math.max)-edge(k,1,Math.min)-660)<.25)
+  assert(Math.abs(edge(k,2,Math.max)-edge(k,2,Math.min)-14)<.25)
+  for(const fn of [Math.min,Math.max])assert(Math.abs(edge(k,0,fn)-edge('glass',0,fn))<.15)
+}

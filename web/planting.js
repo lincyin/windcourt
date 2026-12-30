@@ -1,8 +1,11 @@
 import * as T from 'three'
+import {nursery} from './arbor.js'
+import {paved} from './court.js'
+import {daylight} from './sunmap.js'
 
-// All planting is generated once in site coordinates, in metres. The two
-// merged buffers and the time-of-day uniform are shared by both scene views.
-const base=-12.4,turn=2*Math.PI
+// All planting is generated once in site coordinates, in metres. Only
+// the aerial pass needs full-height trunks or leafy branches in the garden.
+const turn=2*Math.PI
 const greens=[[.099,.195,.080],[.132,.228,.093],[.169,.252,.095],
               [.092,.202,.120],[.188,.262,.12],[.109,.179,.094]]
 const bark=[.155,.118,.084]
@@ -31,7 +34,8 @@ function intersects(x,z,p,r){
   return inside
 }
 
-export function plantings(data,dusk,cut={value:0},air=''){
+export function plantings(data,dusk,cut,air,compact,lightMap){
+  const base=data.site.grade
   const grove=new T.Group()
   grove.name='Street trees and gardens'
   const sites=new Map(),routes=new Map(),planted=new Map()
@@ -48,6 +52,7 @@ export function plantings(data,dusk,cut={value:0},air=''){
   }
   for(const [,kind,p] of data.blocks)exclude(p,kind)
   if(data.home)exclude(data.home,1)
+  for(const [lo,,,p] of data.landmark)if(!lo)exclude(p,0)
   for(const [kind,p] of data.land||[])if(kind===2)exclude(p,0)
   const court=data.land?.find(([kind])=>kind===3)?.[1]
   // Arc length rather than vertex count controls the spacing along bends.
@@ -100,7 +105,7 @@ export function plantings(data,dusk,cut={value:0},air=''){
   }
   queue.sort((a,b)=>a.order-b.order)
   function open(x,z,r){
-    if(x*x+z*z<(12.15+r)**2)return false
+    if(x*x+z*z<(12.15+r)**2||paved(x,z))return false
     const id=key(cell(x),cell(z))
     for(const q of planted.get(id)||[]){
       if((x-q.x)**2+(z-q.z)**2<(.82*(r+q.r))**2)return false
@@ -152,23 +157,6 @@ export function plantings(data,dusk,cut={value:0},air=''){
     }
     for(let j=1;j<tiers;j++)join(start+1+n*(j-1),start+1+n*j,n)
   }
-  function palm(x,z,r,h,tint){
-    const bevel=range(-.25,.25),y=h-1.13
-    trunk(x,z,.206,y,6,bevel)
-    x+=bevel
-    for(let i=0;i<13;i++){
-      const a=i*2.4+x,u=Math.cos(a),v=Math.sin(a),lift=i/12
-      const w=r*(1-.43*lift)*.85
-      const tip=y+2.45*lift-1.7,peak=y+.54+.76*lift
-      const k=add(x,y,z,tint,.44)
-      for(const s of [-1,0,1]){
-        const side=s*w*.146
-        add(x+u*w*.52-v*side,peak-.32*Math.abs(s),z+v*w*.52+u*side,tint,s===0?1.59:.85+.15*s)
-      }
-      add(x+u*w,tip,z+v*w,tint,.84+.21*lift)
-      faces.push(k,k+1,k+2,k,k+2,k+3,k+1,k+4,k+2,k+3,k+2,k+4)
-    }
-  }
   function shadow(x,z,r){
     const k=shade.length/3
     for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
@@ -177,9 +165,23 @@ export function plantings(data,dusk,cut={value:0},air=''){
     }
     quads.push(k,k+2,k+1,k,k+3,k+2)
   }
+  const local=nursery(air+daylight,dusk,cut,compact,base,lightMap),points=[]
+  let spec=0,localWeight=0
+  function specimen(x,z,r,h,type,mask=false){
+    points.push([x,z,r,h,type,spec]);local.plant(x,z,r,h,type,spec++,mask)
+    shadow(x,z,1.27*r+.45)
+    shadow(x-h*.306,z+h*.19,r*1.59)
+  }
+  // Indoor foliage is framed by each window. In the orbit the same trees
+  // grow from the street floor. Skip the return of the adjoining wing.
+  for(const [x,z,top,r] of data.site.trees){
+    if(z>6.31&&Math.abs(x)<7||top<0||Math.abs(z+9.1)<.84&&Math.abs(x)<4)continue
+    specimen(x,z,r*.973,top-base,0,true)
+    index(planted,x,z,x,z,r+5,{x,z,r})
+  }
   for(const item of queue){
     const {a,b,u,v,half,priority:p,yard,tint,alternate}=item
-    const count=(faces.length+quads.length)/3
+    const count=(faces.length+quads.length)/3+localWeight
     if(count>88600)break
     // Keep enough triangles for the outer districts even on dense maps.
     if(count>[23900,36400,56200,88600][p])continue
@@ -193,21 +195,27 @@ export function plantings(data,dusk,cut={value:0},air=''){
       const x=a-v*offset+u*along,z=b+u*offset+v*along
       if(item.polygon&&!intersects(x,z,item.polygon,0))continue
       if(!open(x,z,r))continue
-      const color=greens[rand()<.68?tint:Math.floor(rand()*greens.length)]
-      if(reed)palm(x,z,r,h,greens[0])
-      else if(shrub)crown(x,z,r,h*.50,h*.50,color,8,3,.9)
-      else{
+      if(p<2){
+        localWeight+=reed?64:shrub?47:yard?166:86
+        specimen(x,z,r,h,reed?1:shrub?(spec%7===0?3:2):0)
+      }else{
+        const color=greens[rand()<.68?tint:Math.floor(rand()*greens.length)]
         const tall=h*.308
-        trunk(x,z,h*.023,h*.59,p<2?5:3,0)
-        crown(x,z,r,h-tall,tall,color,p<2?8:p===2?6:5,p<2?3:p===2?2:1)
-        if(p<2)for(let i=0;i<3;i++){
-          const t=i*2.094+x,rim=r*.575
-          crown(x+Math.cos(t)*rim,z+Math.sin(t)*rim,r*.421,h-tall*range(.48,1.47),tall*.61,color,5,2,.88)
-        }
+        trunk(x,z,h*.023,h*.59,3,0)
+        crown(x,z,r,h-tall,tall,color,p===2?6:5,p===2?2:1)
+        if(p<3)shadow(x,z,r*1.36)
       }
-      if(p<3)shadow(x,z,Math.min(r*1.36,(Math.hypot(x,z)-12)*.70))
     }
   }
+  for(let i=0,n=0;i<520&&n<55;i++){
+    const z=range(-63,74),x=range(13.2+Math.max(0,-z-14)*.37,46+Math.max(0,-z)*.227)
+    const shrub=n%4===2,palm=n%7===3
+    const r=shrub?range(.82,1.74):palm?2.68:range(2.37,4.6)
+    if(!open(x,z,r))continue
+    specimen(x,z,r,shrub?1.68:range(7.12,13.9),shrub?2:palm?1:0)
+    n++
+  }
+  grove.add(...local.finish())
 
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
@@ -222,7 +230,7 @@ export function plantings(data,dusk,cut={value:0},air=''){
   grain.minFilter=T.LinearMipmapLinearFilter
   grain.magFilter=T.LinearFilter
   grain.needsUpdate=true
-  function layer(g,contact){
+  function layer(g,contact,name){
     const aerial=!!air&&!contact
     const material=new T.ShaderMaterial({
       uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),dusk,cut,grain:{value:grain}},
@@ -285,7 +293,7 @@ export function plantings(data,dusk,cut={value:0},air=''){
         }`
     })
     const mesh=new T.Mesh(g,material)
-    mesh.name=contact?'Tree shade':'Canopies'
+    mesh.name=name||(contact?'Tree shade':'Canopies')
     mesh.raycast=()=>{}
     grove.add(mesh)
   }
@@ -297,5 +305,20 @@ export function plantings(data,dusk,cut={value:0},air=''){
     g.setIndex(quads)
     layer(g,true)
   }
+  // A few triangles per tree carry the same height and position in the
+  // skyline. Switch only when individual sprays are already subpixel.
+  xyz.length=rgb.length=axis.length=faces.length=0
+  for(const [x,z,r,h,type,j] of points){
+    const palm=type===1||type===3
+    if(h>3)trunk(x,z,h*.019,h*(palm?.87:.62),3,0)
+    const v=palm?.17:h>3?.294:.5
+    crown(x,z,palm?.81*r:r,h*(1-v),h*v,greens[j%6],5,h<3?1:2,.81)
+  }
+  const distant=new T.BufferGeometry()
+  distant.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
+  distant.setAttribute('color',new T.Uint8BufferAttribute(rgb,3,true))
+  distant.setAttribute('axis',new T.Int8BufferAttribute(axis,3,true))
+  distant.setIndex(faces)
+  layer(distant,false,'Remote grove')
   return grove
 }

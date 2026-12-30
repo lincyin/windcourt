@@ -33,8 +33,8 @@ function covered(mesh,origin,normal){
 }
 
 // Include inclined tabletop discs as well as large vertical cabinet mirrors.
- // Thin circular faces use the stored shading normal, since the short outer
- // edges of their triangle fans are sensitive to position quantization.
+// Thin circular faces use the stored shading normal, since the short outer
+// edges of their triangle fans are sensitive to position quantization.
 // All coordinates are obtained from the loaded scene, including quantization.
 function mirrorFaces(model,glazing=false){
   const groups=[], opaque=[]
@@ -56,8 +56,13 @@ function mirrorFaces(model,glazing=false){
     for(let i=0;i<(index||position).count;i+=3){
       const a=point(i), b=point(i+1), c=point(i+2)
       const t=new T.Triangle(a,b,c), n=t.getNormal(new V())
-      if(Math.abs(n.y)>.01||t.getArea()<.003){
-        if(glazing||t.getArea()<.00000015||!normal)continue
+      // The rounded lamp ends split the mirror into fine coplanar
+      // slivers. Cull small panes by area after grouping, so those
+      // fragments sample the same reflection as the rest of the glass.
+      const area=t.getArea()
+      if(area<(glazing?.003:.00000015))continue
+      if(Math.abs(n.y)>.01){
+        if(glazing||!normal)continue
         const dir=axis(i)
         if(dir.y<.06||dir.y>.8||dir.dot(axis(i+1))<.99996||dir.dot(axis(i+2))<.99996)continue
         n.copy(dir)
@@ -67,7 +72,7 @@ function mirrorFaces(model,glazing=false){
       if(!face)groups.push(face={n,d,verts:[],area:0,panels:new Set()})
       if(mesh.parent.userData.fixture)face.panels.add(mesh.parent)
       face.verts.push(a,b,c)
-      face.area+=t.getArea()
+      face.area+=area
     }
   })
   return groups.filter(f=>{

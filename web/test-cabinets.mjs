@@ -1,6 +1,7 @@
 import {readHouse} from './scene.mjs'
 import assert from 'node:assert/strict'
-import {BoxGeometry,Group,Mesh,MeshStandardMaterial} from 'three'
+import {Box3,BoxGeometry,Group,Mesh,MeshStandardMaterial,PerspectiveCamera,Vector3} from 'three'
+import {nearbyDoor} from './doors.js'
 import {createCabinets} from './cabinets.js'
 
 const glb=readHouse()
@@ -24,7 +25,7 @@ for(const n of nodes){
   model.add(g)
 }
 model.updateMatrixWorld(true)
-const controls=createCabinets(model,new Map(),k=>k,gates)
+const controls=createCabinets(model,new Map(),gates)
 const {byKey,bins,panels,blockers}=controls
 assert(panels.length>=89&&panels.length===byKey.size)
 assert(bins.length>40&&bins.every(b=>b.linked.every(Boolean)&&!b.group.visible))
@@ -78,3 +79,20 @@ for(const bank of ['DiningWall','DiningBase']){
 }
 const tall=byKey.get('DiningTall')
 assert(bins.some(b=>b.linked.includes(tall)&&b.linked.length===1))
+
+// The keyboard action uses the current sightline and a real hit, with
+// no DOM state. An occluding wall and an out-of-reach leaf must both win.
+{
+  const eye=new PerspectiveCamera(60,1,.04,40),canvas={clientWidth:640,clientHeight:640}
+  const g=new Group(),box=new Box3(new Vector3(-.4,-1,-.02),new Vector3(.4,1,.02))
+  const gate={box,g},meshToGate=new Map([[g,gate]])
+  let visible=true
+  const pick=()=>({object:visible?g:null})
+  const find=()=>nearbyDoor({canvas,eye,gates:[gate],meshToGate,pick})
+  g.position.z=-1.2;g.updateMatrixWorld(true)
+  assert.equal(find(),gate)
+  visible=false
+  assert.equal(find(),undefined)
+  visible=true;g.position.z=-2.4;g.updateMatrixWorld(true)
+  assert.equal(find(),undefined)
+}
