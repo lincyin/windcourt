@@ -56,9 +56,8 @@ function mirrorFaces(model,glazing=false){
     for(let i=0;i<(index||position).count;i+=3){
       const a=point(i), b=point(i+1), c=point(i+2)
       const t=new T.Triangle(a,b,c), n=t.getNormal(new V())
-      // The rounded lamp ends split the mirror into fine coplanar
-      // slivers. Cull small panes by area after grouping, so those
-      // fragments sample the same reflection as the rest of the glass.
+      // Keep the tiny silver triangles around the touch ring in the
+      // same reflection. Cull small panes by area after grouping.
       const area=t.getArea()
       if(area<(glazing?.003:.00000015))continue
       if(Math.abs(n.y)>.01){

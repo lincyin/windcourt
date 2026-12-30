@@ -231,18 +231,20 @@ const edge=(k,axis,fn)=>fn(...vanity[k].map(p=>p[axis]))
 for(const [side,fn] of [['left',Math.min],['right',Math.max]]){
   assert(Math.abs(edge(side,2,fn)-edge('frame',2,fn))<.15)
 }
-for(const k of ['stripA','stripB']){
-  assert(Math.abs(edge(k,1,Math.max)-edge(k,1,Math.min)-742)<.25)
-  assert(Math.abs(edge(k,2,Math.max)-edge(k,2,Math.min)-14)<.25)
-  for(const fn of [Math.min,Math.max])assert(Math.abs(edge(k,0,fn)-edge('glass',0,fn))<.15)
+// Both full-height rectangular inlays terminate at the inner rails. An
+// extent test alone would also pass rounded or chamfered ends.
+for(const [k,z0,z1] of [['stripA',4408,4422],['stripB',4908,4922]]){
+  for(const [fn,h] of [[Math.min,1238],[Math.max,2012]]){
+    assert(Math.abs(edge(k,0,fn)-edge('glass',0,fn))<.15)
+    assert(Math.abs(edge(k,1,fn)-h)<.15 && Math.abs(edge('glass',1,fn)-h)<.15)
+    for(const side of [z0,z1]){
+      assert(vanity[k].some(([,y,z])=>Math.abs(y-h)<.15&&Math.abs(z-side)<.15),
+        k+' must meet the frame at a square corner')
+    }
+  }
+  assert(Math.abs(edge(k,2,Math.min)-z0)<.15&&Math.abs(edge(k,2,Math.max)-z1)<.15)
 }
-
-assert(Math.abs(edge('stripA',2,Math.min)-4408)<.15)
-assert(Math.abs(edge('stripB',2,Math.max)-4922)<.15)
-for(const k of ['stripA','stripB']){
-  assert(Math.abs(edge(k,1,Math.min)-1254)<.15)
-  assert(Math.abs(edge(k,1,Math.max)-1996)<.15)
-}
+assert(Math.abs(edge('glass',2,Math.min)-4422)<.15&&Math.abs(edge('glass',2,Math.max)-4908)<.15)
 for(const [axis,mid] of [[1,1450],[2,4665]]){
   assert(Math.abs(edge('touch',axis,Math.min)-mid+15)<.15)
   assert(Math.abs(edge('touch',axis,Math.max)-mid-15)<.15)
