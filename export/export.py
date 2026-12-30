@@ -439,6 +439,9 @@ def skin_uv(mesh,idx,diameter,offset):
     turns=max(1,round(math.pi*diameter/.0512))
     return u.ravel()*turns+offset,v*(turns*.5)
 
+sys.path.insert(0, str(out.parent))
+from furniture import assemblies
+free_tags,free_groups=assemblies(sc,tags)
 groups=defaultdict(lambda:defaultdict(list));stats=Counter()
 for obj,c in scene_objs:
     e=obj.evaluated_get(deps)
@@ -453,7 +456,7 @@ for obj,c in scene_objs:
         if c=='2.1' and material_id(obj.active_material)=='floor':
             pos[:,[0,2]]=np.round(pos[:,[0,2]],3)
         lo=pos.min(0);hi=pos.max(0)
-        group=obj.get('Roman ID') or tags.get(obj)
+        group=obj.get('Roman ID') or tags.get(obj) or free_tags.get(obj)
         if not group:
             if c.startswith('4.'):group='Roof'
             elif c=='1.3':group='Upper'
@@ -918,7 +921,7 @@ def detail_surface(rows,g,f):
 def shadow_volume():
     opaque=[]
     for name,mats in groups.items():
-        if name in origins:continue
+        if name in origins or name in free_groups:continue
         for f,parts in mats.items():
             if finishes[f][2]<1 or f in ('FrostedWindow','Light','Opal','Floor','Hashira','Chimera'):continue
             for a in parts:
@@ -1124,10 +1127,11 @@ def matidx(f):
     materials[f]=push('materials',m)
     return materials[f]
 
-assert set(groups)==set(origins)|{'Interior','Roof','Upper','Shell','RomanEast','RomanSouth'}
+assert set(groups)==set(free_groups)|set(origins)|{'Interior','Roof','Upper','Shell','RomanEast','RomanSouth'}
 total=0
 for g,mats in sorted(groups.items()):
     group=dict(name=g,children=[])
+    if g in free_groups:group['extras']=free_groups[g]
     if g=='Roof':
         group['extras']={'deck':[-3.465,-.955,-4.81,-3.749,.080],'coves':[[round(float(x),5)for x in (*p,h if i==0 else -h)]for t,p,i,h,_ in light_sources if t=='cove' and i!=1 and p[1]>2.35]}
         print('COVE lines',len(group['extras']['coves']))

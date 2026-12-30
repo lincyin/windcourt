@@ -26,7 +26,7 @@ const edgeResolve=`
 
 // Contact shading in view space. Accumulate subpixel samples only when
 // stationary. Each new view begins with a complete, independent exposure.
-export function ambient(gl,small,shadowPhase){
+export function ambient(gl,small,shadowPhase,spill){
   if(!gl.extensions.has('EXT_color_buffer_float'))return (scene,cam)=>gl.render(scene,cam)
   const limits=coverage(gl)
   const limit=Math.min(gl.capabilities.maxTextureSize,gl.getContext().getParameter(gl.getContext().MAX_RENDERBUFFER_SIZE))
@@ -180,6 +180,11 @@ export function ambient(gl,small,shadowPhase){
     uniform highp sampler2D zbuf;
     uniform mat4 inv;
     uniform float weight,motionAA,detail;
+    #ifdef PORTABLE_LAMPS
+      uniform highp sampler3D lightField;
+      uniform mat4 toWorld;
+      uniform float dark;
+    #endif
     ${edgeResolve}
     void main(){
       vec3 rgb=texture2D(image,uvv).rgb;
@@ -224,6 +229,20 @@ export function ambient(gl,small,shadowPhase){
         float gain=detail/(1.+3.*length(range));
         rgb=clamp(rgb+gain*(rgb-mean),min(lo,rgb),max(hi,rgb));
       }
+      #ifdef PORTABLE_LAMPS
+        // Reconstruct once from the depth buffer, after opaque and glass
+        // materials resolve. Don't shade the sky or a building behind it.
+        if(raw<1.){
+          vec4 pos=toWorld*(inv*vec4(uvv*2.-1.,raw,1.));
+          vec3 q=(pos.xzy/pos.w)*vec3(1./14.4,1./13.6,1./3.)+vec3(.5,.5,0.);
+          if(all(lessThan(abs(q-.5),vec3(.5)))){
+            float lux=texture(lightField,q).r*2.772;
+            vec3 base=max(rgb,vec3(0.));
+            vec3 reflectance=base/(base+mix(.375,.078,dark));
+            rgb+=lux*vec3(1.,.728,.478)*reflectance*(.57+.27*dark);
+          }
+        }
+      #endif
       float bright=dot(rgb,vec3(.23,.68,.09));
       rgb*=exp(-acc.x/max(.12,acc.y)*vec3(.935,.986,1.035)*(1.-smoothstep(.88,2.65,bright)));
       rgb+=texture2D(bloom,uvv).rgb*.075;
@@ -238,6 +257,15 @@ export function ambient(gl,small,shadowPhase){
    `})
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),material)
   plane.frustumCulled=false;pass.add(plane)
+  // The normal path keeps its original shader and texture layout. A
+  // single optional variant adds all illuminated, relocated fixtures.
+  const portable=spill&&new T.ShaderMaterial({
+    vertexShader:composite.vertexShader,fragmentShader:composite.fragmentShader,
+    transparent:true,blending:composite.blending,blendSrc:composite.blendSrc,blendDst:composite.blendDst,
+    blendSrcAlpha:composite.blendSrcAlpha,blendDstAlpha:composite.blendDstAlpha,
+    depthTest:false,depthWrite:false,defines:{PORTABLE_LAMPS:1},
+    uniforms:{...composite.uniforms,toWorld:{value:new T.Matrix4()},lightField:spill.field,dark:spill.dark}
+  })
   const saved=new T.Matrix4(),invSaved=new T.Matrix4()
   function draw(scene,cam,moving,index=0,quality=1){
      gl.getDrawingBufferSize(shape)
@@ -306,6 +334,10 @@ export function ambient(gl,small,shadowPhase){
      S.source.value=blur.texture;S.stepUV.value.set(0,1.65/bh)
      gl.setRenderTarget(seed);gl.render(pass,eye)
      plane.material=composite
+     if(spill?.active.value){
+       portable.uniforms.toWorld.value.copy(cam.matrixWorld)
+       plane.material=portable
+     }
      composite.uniforms.weight.value=1/(index+1)
      if(!moving){
        history.setSize(shape.x,shape.y)

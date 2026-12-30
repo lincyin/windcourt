@@ -92,6 +92,7 @@ export function createCabinets(model,meshToGate,gates){
    }
    g.traverse(mesh=>{
      meshToGate.set(mesh,d)
+     if(key==='SuiteBed'||key==='GuestBed')return
      if(!mesh.isMesh||mesh.material.transparent||mesh.material.name==='Mirror'||!mesh.geometry.index)return
      const {geometry:geo,matrixWorld:{elements:m}}=mesh
      if(geo.index.count>42000||m[0]<=0||m[0]!==m[5]||m[0]!==m[10]||m[1]||m[2]||m[4]||m[6]||m[8]||m[9])return
@@ -145,7 +146,11 @@ export function createCabinets(model,meshToGate,gates){
      b.expandByPoint(target.copy(b.max).addScaledVector(travel,-ease))
    }
    if(b.min.y+g.position.y>1.85||b.max.y+g.position.y<.08){blockers.delete(d);return}
-   d.c=Math.cos(g.rotation.y);d.s=Math.sin(g.rotation.y)
+   if(d.portable){
+     const e=g.matrixWorld.elements
+     d.world={x:e[12],z:e[14]}
+     d.c=e[0];d.s=e[8]
+   }else{d.c=Math.cos(g.rotation.y);d.s=Math.sin(g.rotation.y)}
    d.radius=Math.hypot(Math.max(-b.min.x,b.max.x)+.095,Math.max(-b.min.z,b.max.z)+.095)
    blockers.add(d)
  }
@@ -163,7 +168,28 @@ export function createCabinets(model,meshToGate,gates){
    }
    return {changed,settled,active}
  }
- return {panels,blockers,byKey,toggle,step,pose,bins,sync}
+ // Extra drawers use the same easing, hit targets and walking clearance.
+ function addDrawer(g,source){
+   const from=source?.from.clone()||new Vector3()
+   const travel=source?.travel.clone()||new Vector3(0,0,-g.userData.travel)
+   const box=source?.box.clone()||new Box3().setFromObject(g,true)
+   const f=source?.f||{axis:'y',angle:0}
+   const d={g,from,travel,f,box,kind:'drawer',reach:1.52,chunks:[],conflicts:[],u:0,to:0,portable:true}
+   g.position.copy(from)
+   g.traverse(o=>{
+     if(o.isMesh)meshToGate.set(o,d)
+     if(o.userData.inside){o.visible=false;bins.push({group:o,linked:[d]})}
+   })
+   panels.push(d)
+   return d
+ }
+ function forget(d){
+   panels.splice(panels.indexOf(d),1)
+   blockers.delete(d)
+   for(let i=bins.length-1;i>=0;i--)if(bins[i].linked[0]===d)bins.splice(i,1)
+   d.g.traverse(o=>meshToGate.delete(o))
+ }
+ return {panels,blockers,byKey,toggle,step,pose,bins,sync,addDrawer,forget}
 }
 
 // Pull a pantry in its projected direction. Looking straight at it, that

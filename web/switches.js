@@ -9,14 +9,15 @@ const scenes={
   // Low indirect light between both bedrooms and their bathrooms.
   nightPath:[84,111,115,55,79,99,112]
 }
-export function homeLighting({day,rooms}){
+export function homeLighting({day,rooms},size=128){
  const mask=ids=>{
-   const values=new Float32Array(128)
+   const values=new Float32Array(size)
    for(const id of ids)values[id]=1
    return values
  }
  const presets=Object.fromEntries(Object.entries(scenes).map(([key,ids])=>[key,mask(ids)]))
  const defaults=[mask(day),mask(rooms.flat().map(([id])=>id))]
+ defaults[1].fill(1,128)
  const patches=defaults.map(d=>d.slice()),selected=[null,null],previous=[null,null]
  const isDefault=mode=>patches[mode].every((v,i)=>v===defaults[mode][i])
  function manual(mode){
@@ -38,7 +39,14 @@ export function homeLighting({day,rooms}){
    }
    return true
  }
- return {patches,selected,isDefault,manual,apply}
+ function releaseExtra(id){
+   if(id<128)return
+   for(let i=0;i<2;i++){
+     patches[i][id]=selected[i]?presets[selected[i]][id]:defaults[i][id]
+     if(previous[i])previous[i][id]=defaults[i][id]
+   }
+ }
+ return {patches,selected,isDefault,manual,apply,releaseExtra}
 }
 
 export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightName,location,openPanel,targetsLamp,redraw}){
@@ -46,7 +54,19 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
  const panel=get('panel'),button=get('lights'),label=get('zone'),pick=get('pick-zone'),on=get('group-on'),off=get('group-toggle'),body=get('switch-list')
  const values=new Float32Array(128)
  // Each page starts from the scene defaults. Day and night keep separate edits until reload.
- const home=homeLighting(lighting),{patches}=home
+ const original=lighting.rooms.map(row=>row.slice())
+ const home=homeLighting(lighting,224),{patches}=home
+ const level=id=>patches[mode][id]
+ let muted=new Set()
+ function arrange(hidden,extra){
+   muted=hidden
+   // A moved original retains its switch and its day/night setting.
+   // Only the irradiance baked into the old location is disabled.
+   lighting.rooms=original.map(row=>row.filter(([id])=>!hidden.has(id)))
+   for(const {space,id,name} of extra)lighting.rooms[space].push([id,name])
+   if(!panel.hidden)show(space)
+ }
+ const title=name=>typeof name==='string'?lightName(name):name[document.documentElement.lang.startsWith('zh')?'zh':'en']
  const choices=get('scene-buttons'),reset=get('scene-reset')
  for(const key of Object.keys(scenes)){
    const b=document.createElement('button')
@@ -60,8 +80,8 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
    const lamps=lighting.rooms[space]
    let count=0
    for(const [i,[id]] of lamps.entries()){
-     body.children[i].setAttribute('aria-checked',String(!!values[id]))
-     count+=values[id]
+     body.children[i].setAttribute('aria-checked',String(!!level(id)))
+     count+=level(id)
    }
    on.setAttribute('aria-disabled',String(count===lamps.length))
    off.setAttribute('aria-disabled',String(count===0))
@@ -81,9 +101,9 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
  function change(id,state){
    const lamps=lighting.rooms[space]
    if(id==null){
-     if(lamps.every(([k])=>values[k]===state))return
+     if(lamps.every(([k])=>level(k)===state))return
      for(const [k] of lamps)patches[mode][k]=state
-   }else patches[mode][id]=1-values[id]
+   }else patches[mode][id]=1-level(id)
    home.manual(mode)
    redraw()
  }
@@ -95,7 +115,8 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
    change(id)
  }
  function sync(night){
-   mode=+night; values.set(patches[mode])
+   mode=+night; values.set(patches[mode].subarray(0,128))
+   for(const id of muted)values[id]=0
    if(!panel.hidden)paint()
  }
  function show(index){
@@ -104,7 +125,7 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
    body.replaceChildren(...lighting.rooms[index].map(([id,name])=>{
      const b=document.createElement('button')
      b.type='button';b.setAttribute('role','switch')
-     b.textContent=lightName(name)
+     b.textContent=title(name)
      b.append(document.createElement('i'))
      b.onclick=()=>change(id)
      return b
@@ -129,7 +150,7 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
    if(!walk)pick.value=here
    panel.hidden=false;button.setAttribute('aria-expanded','true')
    show(here)
-   if(keyboard)(walk?body.firstChild:pick).focus({preventScroll:true})
+   if(keyboard)(walk?body.firstChild||on:pick).focus({preventScroll:true})
  }
  rooms.forEach((_,i)=>pick.add(new Option(roomName(i),i)))
  onChange(()=>{
@@ -138,7 +159,7 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
    label.textContent=roomName(space)
    // Keep focus, scroll position and switch states while relabeling.
    lighting.rooms[space].forEach(([,name],i)=>{
-     body.children[i].firstChild.nodeValue=lightName(name)
+     body.children[i].firstChild.nodeValue=title(name)
    })
    paint()
  })
@@ -157,5 +178,5 @@ export function lightingPanel({rooms,lighting,zones,t,onChange,roomName,lightNam
  document.addEventListener('focusin',e=>{
    if(!panel.hidden&&!panel.contains(e.target)&&!button.contains(e.target)&&!get('night').contains(e.target))close()
  })
- return {get opened(){return !panel.hidden},values,close,toggle,toggleLight,sync,locate}
+ return {get opened(){return !panel.hidden},values,close,toggle,toggleLight,sync,locate,arrange,level,releaseExtra:home.releaseExtra}
 }

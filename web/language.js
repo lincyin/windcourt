@@ -1,4 +1,5 @@
 const messages={
+  furniture:['家具库','Furniture library'],
   loading:['正在加载模型','Loading model'],
   preparing:['正在准备场景','Preparing scene'],
   framing:['正在绘制画面','Drawing first view'],

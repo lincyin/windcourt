@@ -39,7 +39,7 @@ for(const g of groups) for(const child of g.listChildren()) {
       minX=Math.min(minX,xyz[j]); maxX=Math.max(maxX,xyz[j]);
       minZ=Math.min(minZ,xyz[j+2]); maxZ=Math.max(maxZ,xyz[j+2]);
     }
-    surfaces.push({xyz,indices:p.getIndices().getArray()});
+    surfaces.push({xyz,indices:p.getIndices().getArray(),material:p.getMaterial()?.getName()});
   }
 }
 const step=.01, pad=2;
@@ -49,12 +49,16 @@ const w=Math.ceil((maxX-x0)/step)+pad+1;
 const h=Math.ceil((maxZ-z0)/step)+pad+1;
 const length=w*h;
 const ground=new Uint8Array(length), block=new Uint8Array(length);
+// Installation uses the actual footprint. Under-table clearance is
+// evaluated separately from the backrest and from pedestrian clearance.
+const waist=new Uint8Array(length), rug=new Uint8Array(length);
+
 const idx=(x,z)=>Math.floor((x-x0)/step)+w*Math.floor((z-z0)/step);
 const world=i=>[x0+(i%w+.5)*step,z0+(Math.floor(i/w)+.5)*step];
 
 // Fill every cell touched by a triangle, including perfectly vertical, zero-area
 // projections such as glazing. Sort vertices by row and sweep each of its edges.
-function raster(dest,a,b,c) {
+function raster(dest,a,b,c,above) {
   if (a.z>b.z) [a,b]=[b,a];
   if (b.z>c.z) [b,c]=[c,b];
   if (a.z>b.z) [a,b]=[b,a];
@@ -67,10 +71,15 @@ function raster(dest,a,b,c) {
     let lo=Math.min(left,right,x1,x2),hi=Math.max(left,right,x1,x2);
     if (b.z>=top && b.z<=bottom) { lo=Math.min(lo,b.x); hi=Math.max(hi,b.x); }
     if(c.z===b.z && bottom===c.z){lo=Math.min(lo,c.x);hi=Math.max(hi,c.x);}
-    dest.fill(1,r*w+Math.floor(lo),r*w+Math.floor(hi)+1);
+    const start=r*w+Math.floor(lo),end=r*w+Math.floor(hi)+1
+    if(above===undefined)dest.fill(1,start,end)
+    else for(let i=start;i<end;i++)if(dest[i]>above)dest[i]=above
   }
 }
-for(const {xyz,indices} of surfaces) {
+const walls=new Uint8Array(length),tops=new Map()
+const planes=[.15,.39,.43,.45,.52,.65,.72,.75,.78,.80,.84,.85,.86,.875,.89,.91,.92,.95,1.45,1.47,1.82,2,2.1]
+const allowed=new Set(['Table','Board','BlackBoard','Oak','Travertine','Quartz','Corian','Satin','Tile','PureWhite','Matte','Gloss','DarkAsh'])
+for(const {xyz,indices,material} of surfaces) {
   const point=i=>({x:(xyz[i]-x0)/step,z:(xyz[i+2]-z0)/step});
   for(let p=0;p<indices.length;p+=3){
     const a=indices[p]*3,b=indices[p+1]*3,c=indices[p+2]*3;
@@ -80,7 +89,17 @@ for(const {xyz,indices} of surfaces) {
     // continues through door openings even where the surface finish has a seam.
     if(low>=-.047 && high<=.081 && high-low<.005) raster(ground,point(a),point(b),point(c));
     // Furniture, pillars, static jambs, fixtures, walls and windows.
+    if(high>1.24&&low<1.47)raster(walls,point(a),point(b),point(c))
+    if(high>.13&&high-low<.003&&allowed.has(material)){
+      const y=planes.find(t=>Math.abs(high-t)<.004)
+      if(y!=null){
+        if(!tops.has(y))tops.set(y,new Uint8Array(length))
+        raster(tops.get(y),point(a),point(b),point(c))
+      }
+    }
     if(high>.095 && low<1.80) raster(block,point(a),point(b),point(c));
+    if(high>.08 && low<.604)raster(waist,point(a),point(b),point(c));
+    if(low>.008 && high<.031 && high-low<.004)raster(rug,point(a),point(b),point(c));
   }
 }
 
@@ -159,6 +178,7 @@ if (process.env.MAP) {
 
 // Encode only corners of the binary mask. A vertical or horizontal run has no
 // storage cost except at each end; delta-coded indices stay small on curves.
+function pack(mask){
 const bytes=[];
 let last=0;
 for(let p=w+1;p<length;p++) {
@@ -167,7 +187,58 @@ for(let p=w+1;p<length;p++) {
   while(d>=128){bytes.push(128|(d&127)); d>>>=7;}
   bytes.push(d);
 }
-const data={x0,z0,w,h,step,mask:Buffer.from(bytes).toString('base64')};
+return Buffer.from(bytes).toString('base64')
+}
+// Keep the walker's clearance conservative but allow furniture tight to a
+// wall. Retain only cells adjacent to the reachable interior.
+const interior=new Uint8Array(length)
+for(let col=0;col<w;col++){
+  let d=100;for(let i=col;i<length;i+=w){d=mask[i]?0:d+1;interior[i]=+(d<31)}
+  d=100;for(let i=length-w+col;i>=0;i-=w){d=mask[i]?0:d+1;if(d<31)interior[i]=1}
+}
+const near=interior.slice()
+for(let row=0;row<length;row+=w){
+  let d=100;for(let i=row;i<row+w;i++){d=interior[i]?0:d+1;if(d<31)near[i]=1}
+  d=100;for(let i=row+w-1;i>=row;i--){d=interior[i]?0:d+1;if(d<31)near[i]=1}
+}
+const space=new Uint8Array(length),short=new Uint8Array(length)
+for(let i=0;i<length;i++){
+  space[i]=+(near[i]&&ground[i]&&!block[i])
+  short[i]=+(near[i]&&ground[i]&&!waist[i])
+  rug[i]&=space[i]
+}
+// Shelf support and vertical clearance: keep only runs long enough
+// for a small planter. Store the space to the nearest object above.
+const ledges=[]
+for(const [y,top] of tops){
+  let cells=0
+  for(let i=0;i<length;i++)cells+=top[i]
+  if(cells<76)continue
+  const head=new Uint8Array(length).fill(255)
+  for(const {xyz,indices} of surfaces) {
+    const point=i=>({x:(xyz[i]-x0)/step,z:(xyz[i+2]-z0)/step})
+    for(let p=0;p<indices.length;p+=3){
+      const a=indices[p]*3,b=indices[p+1]*3,c=indices[p+2]*3
+      const low=Math.min(xyz[a+1],xyz[b+1],xyz[c+1]),high=Math.max(xyz[a+1],xyz[b+1],xyz[c+1])
+      if(high<y+.006||low>y+1.12)continue
+      const above=Math.max(0,Math.floor((low-y)*100))
+      raster(head,point(a),point(b),point(c),above)
+    }
+  }
+  const runs=[]
+  for(let j=0;j<h;j++){
+    let i=j*w
+    while(i<(j+1)*w){
+      if(!top[i]||head[i]<11){i++;continue}
+      const start=i,clear=head[i++]
+      while(i<(j+1)*w&&top[i]&&head[i]===clear)i++
+      if(i-start>=3)runs.push(start,i-start,clear)
+    }
+  }
+  if(runs.length>9)ledges.push([y,runs])
+}
+console.log('Shelf levels',ledges.map(([y,v])=>y+' / '+v.length/3).join(', '))
+const data={x0,z0,w,h,step,mask:pack(mask),walls:pack(walls),ledges,space:pack(space),short:pack(short),rug:pack(rug)};
 const nav=createNav(data);
 for(const {id,x,z} of stations) assert(nav.can(x,z),id+' needs a reachable starting position');
 for(let i=0;i<length;i++)assert.equal(nav.can(...world(i)),!!mask[i]);

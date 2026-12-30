@@ -25,7 +25,7 @@ const bundle=await build({entryPoints:['app.js'],bundle:true,format:'iife',minif
  define:{DEBUG:JSON.stringify(mode==='dev'),PACKET:JSON.stringify(file),PACKET_GZIP:JSON.stringify(site),
          PACKET_INFO_SIZE:String(header.length+cfg.length),PACKET_GLB_SIZE:String(glb.length)}})
 const script=bundle.outputFiles[0].text.replaceAll('</script','<\\/script')
-let html=fs.readFileSync('page.html','utf8').replace('/* viewer */',()=>script)
+let html=fs.readFileSync('page.html','utf8').replace('</style>',()=>fs.readFileSync('furniture.css','utf8')+'</style>').replace('/* viewer */',()=>script)
 if(offline)html=html.replace('<script>',()=>'<script id="asset" type="application/octet-stream">'+packet.toString('base64')+'</script><script>')
 else fs.writeFileSync(dst+file,payload)
 fs.writeFileSync(dst+'index.html',html)

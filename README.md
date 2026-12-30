@@ -6,6 +6,7 @@ Windcourt is an interactive apartment walkthrough for desktop and mobile browser
 
 - **Desktop** — Choose a room, move with WASD or the arrow keys, and look around with the mouse. Press F to operate a nearby door, Home to recenter, Shift+F for fullscreen, or Esc to release the cursor.
 - **Mobile** — Drag to look around, tap the floor to move, and tap doors or lamps to use them.
+- **Furniture** — Select the chair icon to place or rearrange pieces. Layouts are saved in this browser.
 
 [Notices](NOTICE.txt) · [Poly Haven](https://polyhaven.com/) · [Smithsonian Libraries](https://library.si.edu/digital-library/book/grammarornament00jone)
 

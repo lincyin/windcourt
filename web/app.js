@@ -1,3 +1,6 @@
+import {spillLight} from './portable.js'
+import {arrangement} from './arrangement.js'
+import {furniturePanel} from './furniture-panel.js'
 import {presentation} from './fullscreen.js'
 import {homeward} from './return.js'
 import {approach} from './flight.js'
@@ -104,7 +107,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  const entryIndex=()=>room===closet&&!leftBay?closet+1:room
  const grid=createNav(nav), scene=new T.Scene(),gl=new T.WebGLRenderer({canvas,context,alpha:true})
  const shadowPhase={value:0}
- const draw=ambient(gl,touch,shadowPhase)
+ const spill=spillLight(nav,!gl.extensions.has('EXT_color_buffer_float'))
+ const draw=ambient(gl,touch,shadowPhase,spill)
  const light=new T.HemisphereLight(0xfffaff,0xffe3c5,1.15),sun=new T.DirectionalLight(0xfff1da,1.95)
  sun.position.set(3.5,13,-2.5)
  sun.castShadow=true
@@ -188,9 +192,11 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  })
  // Read the local irradiance baked from the actual fixtures, independent of
  // the key light. Switching modes doesn't recompile shaders, move doors or reset the eye.
+ let furniture,editor
+ const lightSwitch=hit=>furniture?.circuit(hit)??lampCircuit(hit,lighting,lenses)
  const lamps=lightingPanel({rooms,lighting,zones,t,onChange,roomName,
    lightName:raw=>translated(en.lights,raw),
-   targetsLamp:e=>lampCircuit(pick(e,true),lighting,lenses)!=null,
+   targetsLamp:e=>lightSwitch(pick(e,true))!=null,
    location:()=>({walk,room,x:eye.position.x,z:eye.position.z}),
    openPanel:()=>{flight.end();menu(false);release();hideHelp();lastTap=null},
    redraw:()=>refreshLight()
@@ -505,6 +511,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
           #include <opaque_fragment>
        `)
      }
+     spill.attach(shader)
      // Constrain half-float outliers from grazing, subpixel triangles
      // before resolving samples into the lighting buffer.
      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -530,6 +537,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  refreshLight=()=>{
    evening.value=night?1:0; interior.value=walk?1:0
    lamps.sync(night)
+   furniture?.relight(night,walk)
    // Compact active apertures into one draw and suppress the local wall
    // wash in each disabled cove. The sun and occluders have not moved.
    glass.visible=walk;glass.count=0
@@ -722,7 +730,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    for(const list of [gates,cabinetry.blockers])for(const d of list){
      const {g,c,s,radius:r}=d,b=d.obstacle||d.box
      if(action==='plan'&&d.automatic&&d.u<1)continue
-     const u=x-g.position.x,v=z-g.position.z,U=X-g.position.x,V=Z-g.position.z
+     const origin=d.world||g.position
+     const u=x-origin.x,v=z-origin.z,U=X-origin.x,V=Z-origin.z
      if(Math.min(u,U)>r||Math.max(u,U)<-r||Math.min(v,V)>r||Math.max(v,V)<-r)continue
      // Segment against an expanded door in its moving local coordinate system.
      const a=u*c-v*s,h=u*s+v*c,A=U*c-V*s,H=U*s+V*c
@@ -994,7 +1003,8 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  }
  function enter(i,guide=false,left=false){
    room=i;leftBay=room===closet&&left
-   const [,x,z,a,tilt]=leftBay?[null,1.88,3.56,-Math.PI/2,-.22]:rooms[i]
+   const [,startX,startZ,a,tilt]=leftBay?[null,1.88,3.56,-Math.PI/2,-.22]:rooms[i]
+   const [x,z]=grid.nearest(startX,startZ)
    eye.position.set(x,heightAt(x,z),z);yaw=a;pitch=tilt??-.103;view()
    mode(true)
    if(touch){if(guide)tip('swipe');orient()}
@@ -1033,6 +1043,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    e.preventDefault();buttons[clamp(next[e.key],0,end)].focus()
  })
  function recenter(){
+   if(editor?.opened){editor.overview();return}
    const jump=walk||flight.active
    const wasFlat=flat
    if(jump)mode(false)
@@ -1074,7 +1085,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      if(nearest&&hit.distance>=nearest.distance)continue
      // The reading lamp has a translucent outer shade. Keep other tinted
      // glass click-through as before.
-     if(hit.object.material.name==='Smoke'&&lampCircuit(hit,lighting,lenses)==null)continue
+     if(hit.object.material.name==='Smoke'&&lightSwitch(hit)==null)continue
      nearest=hit
    }
    return nearest
@@ -1096,7 +1107,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    if(casements.toggle(hit?.object)){lastTap=null;destination=null;hideHelp();redraw();return}
    const d=meshToGate.get(hit?.object)
    if(d){activate(d);return}
-   const circuit=lampCircuit(hit,lighting,lenses)
+   const circuit=lightSwitch(hit)
    if(circuit!=null){
      lastTap=null;destination=null;hideHelp()
      lamps.toggleLight(circuit)
@@ -1123,14 +1134,14 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
      walkTo(hit.point.x,hit.point.z)
    }
  }
- pantryDrag({canvas,cabinets:cabinetry,camera:()=>camera,locked,activate,
+ pantryDrag({canvas,cabinets:cabinetry,camera:()=>camera,locked:()=>locked()||editor?.opened,activate,
    pick:(e,d)=>meshToGate.get(pick(e)?.object)===d,
    motion:finished=>{destination=null;hideHelp();if(finished)reflectionDirty=sunDirty=true;requestMotion()}
  })
  const distance=()=>{const [a,b]=pointers.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
  const withinTap=(p,e)=>Math.hypot(e.clientX-p.startX,e.clientY-p.startY)<(e.pointerType==='touch'?7:3)
  canvas.addEventListener('pointerdown',e=>{
-   if(e.button!==0)return
+   if(editor?.opened||e.button!==0)return
    hideHelp();destination=null;waypoint.hidden=true
    if(locked()){
      view();eye.updateMatrixWorld();tap({clientX:canvas.clientWidth/2,clientY:canvas.clientHeight/2})
@@ -1181,7 +1192,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    const step=clamp(-e.deltaY*.0026,-.16,.16);go(step*Math.cos(yaw),step*Math.sin(yaw));requestMotion()
  },{passive:false})
  window.addEventListener('keydown',e=>{
-   if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.isComposing)return
+   if(editor?.opened||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.isComposing)return
    if(e.code!=='Escape'&&e.target?.matches?.('select,input,textarea,[contenteditable]'))return
    if(e.code==='KeyF'&&e.shiftKey&&!$('#fullscreen').hidden&&document.body.classList.contains('ready')){
      e.preventDefault()
@@ -1231,6 +1242,7 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
  const dial=$('#compass')
  function fly(){
+   if(editor?.opened)editor.leave()
    mode(false);flight.start()
  }
  onChange(()=>{
@@ -1246,7 +1258,41 @@ function viewer(model,{rooms,nav,lighting,zones,en,site},context){
    if(!flight.active||e.code!=='Escape'||screenMode.active())return
    flight.end();e.stopImmediatePropagation();e.preventDefault()
  },true)
- if(DEBUG)globalThis.testView={district,flight,returning,center,cabinetry,meshToGate,casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
+ furniture=arrangement({model,lamps,cabinetry,actions,grid,lighting,spill,nav,gates,
+   change(){reflectionDirty=sunDirty=true;refreshLight()}
+ })
+ let previous
+ editor=furniturePanel({furniture,scene,canvas,controls,onChange,roomName,rooms,
+   camera:()=>camera,redraw,requestMotion,pick,
+   open(){
+     const where=walk?lamps.locate(eye.position.x,eye.position.z,room)
+       :!flight.active&&orbit.position.distanceTo(controls.target)<11?lamps.locate(controls.target.x,controls.target.z,1):1
+     previous={walk,eye:eye.position.clone(),yaw,pitch}
+     mode(false)
+     pristine=false;controls.maxDistance=54;controls.maxPolarAngle=.98
+     controls.screenSpacePanning=false;controls.zoomToCursor=false
+     return where
+   },
+   switchView(plan){
+     camera.clearViewOffset();mode(false,plan);pristine=false
+   },
+   close(){
+     camera.clearViewOffset()
+     controls.screenSpacePanning=true;controls.zoomToCursor=true
+     controls.maxDistance=3350;controls.maxPolarAngle=PI*.473
+     if(previous.walk){
+       const [x,z]=grid.nearest(previous.eye.x,previous.eye.z)
+       eye.position.set(x,heightAt(x,z),z);yaw=previous.yaw;pitch=previous.pitch
+       view();mode(true)
+       if(touch)orient()
+       else resumeLook=true
+     }else{
+       camera.updateProjectionMatrix();redraw()
+     }
+   },
+   invalidated(){reflectionDirty=sunDirty=true;redraw()}
+ })
+ if(DEBUG)globalThis.testView={furniture,editor,district,flight,returning,center,cabinetry,meshToGate,casements,garden,lamps,report:()=>({done:stable,aa:draw.stats,pass:passIndex+1,draws:gl.info.render.frame,mirror:reflect.report?.()}),model,gl,enter,mode,eye,orbit,ortho,controls,scene,gates,rooms,grid,redraw,actions,shades,passDoors,activate,go,pick}
  mode(false)
 }
 

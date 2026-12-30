@@ -1,5 +1,5 @@
 // Static floor clearance. The caller separately handles animated door leaves.
-export function createNav({x0,z0,w,h,step,mask}) {
+export function decodeGrid({w,h},mask) {
   const cells=new Uint8Array(w*h);
   const bytes=atob(mask);
   let index=0,scale=1;
@@ -10,6 +10,11 @@ export function createNav({x0,z0,w,h,step,mask}) {
     else scale*=128;
   }
   for(let p=w+1;p<cells.length;p++) cells[p]^=cells[p-1]^cells[p-w]^cells[p-w-1];
+  return cells
+}
+export function createNav(data){
+  const {x0,z0,w,h,step,mask}=data
+  const fixed=decodeGrid(data,mask),cells=fixed.slice()
   function can(x,z) {
     const col=Math.floor((x-x0)/step),row=Math.floor((z-z0)/step);
     return col>=0 && row>=0 && col<w && row<h && cells[col+row*w]===1;
@@ -153,5 +158,39 @@ export function createNav({x0,z0,w,h,step,mask}) {
     }
     return out
   }
-  return {can,move,route,clear};
+  // Rebuild only the affected floor footprints at commit time. The
+  // navigation code, sliding probes and paths all read the very same grid.
+  function furnish(shapes){
+    cells.set(fixed)
+    for(const {x,z,u,v,c,s,round,reach,top,y} of shapes){
+      if(y>=1.8||top<.095||y>.12)continue
+      const pad=.148,extent=reach+pad
+      const i0=Math.max(0,Math.floor((x-x0-extent)/step)),i1=Math.min(w-1,Math.ceil((x-x0+extent)/step))
+      const j0=Math.max(0,Math.floor((z-z0-extent)/step)),j1=Math.min(h-1,Math.ceil((z-z0+extent)/step))
+      for(let j=j0;j<=j1;j++){
+        const dz=z0+(j+.5)*step-z
+        for(let i=i0;i<=i1;i++){
+          const dx=x0+(i+.5)*step-x
+          if(round){
+            if(dx*dx+dz*dz<=(u+pad)**2)cells[j*w+i]=0
+          }else{
+            const a=Math.max(0,Math.abs(dx*c-dz*s)-u),b=Math.max(0,Math.abs(dx*s+dz*c)-v)
+            if(a*a+b*b<=pad*pad)cells[j*w+i]=0
+          }
+        }
+      }
+    }
+  }
+  function nearest(x,z){
+    if(can(x,z))return [x,z]
+    for(let j=1;j<=100;j++){
+      const d=j*.025
+      for(let i=0;i<64;i++){
+        const a=i*Math.PI/32,X=x+d*Math.cos(a),Z=z+d*Math.sin(a)
+        if(can(X,Z)&&can(X+.05,Z)&&can(X-.05,Z)&&can(X,Z+.05)&&can(X,Z-.05))return [X,Z]
+      }
+    }
+    return [x,z]
+  }
+  return {can,move,route,clear,furnish,nearest};
 }
