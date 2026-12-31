@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as T from 'three'
+import {localDistrict,unitZ} from './site-frame.js'
+import {paved} from './court.js'
 import {portals} from './apertures.js'
 import {bearing,dialProjection} from './compass.js'
 import {makeGarden} from './garden.js'
@@ -182,7 +184,19 @@ assert.equal(openings.restrict(image),false)
 assert.equal(image.scissorTest,false)
 
 // The district is a self-contained local mesh. No location lookups are made.
-const district=JSON.parse(fs.readFileSync('district.json'))
+const survey=JSON.parse(fs.readFileSync('district.json'))
+const district=localDistrict(survey)
+const {within}=await import('./massing.js')
+// The end bay faces the plaza. Home is one bay farther along the same row.
+assert(unitZ>13.4&&unitZ<14.1)
+assert(paved(27.29,-13.109-unitZ)&&!paved(27.29,-13.109))
+for(const z of [0,-unitZ,unitZ])assert(within(district.home,0,z))
+for(const k of ['roads','blocks','land','landmark','shops']){
+  for(const [i,row] of district[k].entries()){
+    const p=row.at(-1),original=survey[k][i].at(-1)
+    assert(p.every((x,j)=>Math.abs(x+(j%2?unitZ:0)-original[j])<1e-6))
+  }
+}
 assert.match(district.credit,/OpenStreetMap.*ODbL/)
 for(const [k,list] of Object.entries({roads:district.roads,blocks:district.blocks,land:district.land})){
   assert(list.length)
@@ -196,12 +210,11 @@ for(const [k,list] of Object.entries({roads:district.roads,blocks:district.block
 assert(district.home.length>=8&&district.home.every(Number.isFinite))
 // Measure the actual exterior batches, including roof details. There
 // must be no geometry above the open home even in the farthest orbit.
-const {residences}=await import('./residences.js')
+const {residences,sectionY}=await import('./residences.js')
 const {waterfront}=await import('./landmark.js')
 const {skyline}=await import('./skyline.js')
-const {within}=await import('./massing.js')
 const [estate,base,wing]=residences(district,{},'',grade)
-const landmark=waterfront(district.landmark,{},'',grade)
+const landmark=waterfront(survey.landmark,{},'',grade)
 const city=skyline(district,{},'',grade)
 const triangles=m=>m.geometry.index.count/3
 for(const m of [estate,base,wing,landmark,...city.children]){
@@ -211,11 +224,32 @@ for(const m of [estate,base,wing,landmark,...city.children]){
   assert(g.index.array.every(i=>i<g.attributes.position.count),m.name)
 }
 assert(grade< -11&&grade> -14)
-for(const m of [base,wing]){
-  const {min,max}=m.geometry.boundingBox
-  assert(Math.abs(min.y-grade)<.001&&max.y<=2.81)
+// No hidden fifth floor in either wing. Trace the actual indexed faces, not
+// just the combined box, so a slab through the open apartment fails too.
+assert(sectionY<0&&sectionY>-.2)
+assert.equal(base.geometry.boundingBox.min.y,wing.geometry.boundingBox.min.y)
+assert(Math.abs(wing.geometry.boundingBox.min.y-grade)<1e-5)
+assert(Math.abs(wing.geometry.boundingBox.max.y-sectionY)<1e-5)
+assert(!wing.material.vertexShader.includes('reveal'))
+const support=(mesh,x,z)=>{
+  const hits=[],ray=new T.Raycaster(new T.Vector3(x,6,z),new T.Vector3(0,-1,0))
+  T.Mesh.prototype.raycast.call(mesh,ray,hits)
+  return hits.length?Math.max(...hits.map(hit=>hit.point.y)):null
 }
-assert(wing.geometry.boundingBox.min.z>6)
+for(const z of [-unitZ,unitZ,unitZ+9]){
+  assert.equal(support(base,0,z),null)
+  for(const x of [-3,0,3])assert(Math.abs(support(wing,x,z)-sectionY)<1e-5)
+}
+for(const z of [-4,-1,2,4]){
+  for(const x of [-2,0,3]){
+    assert.equal(support(wing,x,z),null)
+    assert(Math.abs(support(base,x,z)-sectionY)<1e-5)
+  }
+}
+// The entrance, including its handrail, remains on the occupied bay only.
+assert(Math.abs(support(base,0,-5.8)+.006)<1e-5)
+assert(base.geometry.boundingBox.max.y>1&&base.geometry.boundingBox.max.y<1.1)
+assert(support(wing,0,-5.8-unitZ)<-.1)
 assert(landmark.geometry.boundingBox.max.y-grade>240)
 const links=district.landmark.slice(3)
 assert.equal(links.length,3)

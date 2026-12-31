@@ -1,3 +1,4 @@
+import {unitZ} from './site-frame.js'
 import * as T from 'three'
 import {skinVertex,skinFunctions} from './massing.js'
 import {field} from './weather.js'
@@ -243,7 +244,7 @@ export function glass(u,air){
        // Brushed silver facets, perforated diagonal seams and recessed
        // glazing. The real shell, reveal and entrance use one draw.
        vec3 eye=normalize(cameraPosition-P);
-       vec3 local=vec3(847.+P.z,P.y+.9,P.x-763.);
+       vec3 local=vec3(${847+unitZ}+P.z,P.y+.9,P.x-763.);
        vec3 n=normalize(vec3(local.z/1514.,local.y/590.,local.x/3624.));
        vec3 env=reflect(-eye,n);
        vec2 w=fwidth(grid),d=fract(grid);

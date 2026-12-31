@@ -1,3 +1,4 @@
+import {unitZ} from './site-frame.js'
 import * as T from 'three'
 import relief from './relief.json'
 
@@ -19,6 +20,7 @@ export function terrain(){
   }
   g.setAttribute('position',new T.Float32BufferAttribute(p,3))
   g.setIndex(indices)
+  g.translate(0,0,-unitZ)
   g.computeVertexNormals()
   g.computeBoundingSphere()
   return g
@@ -64,7 +66,7 @@ export const shore=/* glsl */`
     float d=length(toEye);
     float blend=smoothstep(715.,1180.,r);
     if(blend>0.){
-      vec2 uv=(P.xz+vec2(7850.,14200.))/vec2(24350.,23130.);
+      vec2 uv=(P.xz+vec2(7850.,${14200+unitZ}))/vec2(24350.,23130.);
       vec3 a=texture2D(shoreMap,uv).rgb;
       float fringe=smoothstep(.486,.507,max(abs(uv.x-.5),abs(uv.y-.5)));
       a=mix(a,vec3(.01,.47,0.),fringe);
@@ -95,7 +97,7 @@ export const shore=/* glsl */`
       night+=vec3(.019,.039,.062)*a.b*(.24*field+sheen*(.45+.55*ripple));
       c=mix(c,localStreets(mix(day,night,dusk),d,a,sea,field,r),blend);
     }
-    float edge=1.-smoothstep(.83,1.,max(abs((P.x-4550.)/24750.),abs((P.z+2712.5)/24312.5)));
+    float edge=1.-smoothstep(.83,1.,max(abs((P.x-4550.)/24750.),abs((P.z+${2712.5+unitZ})/24312.5)));
     return atmosphere(c,edge);
   }
 `

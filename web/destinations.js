@@ -1,3 +1,4 @@
+import {atHome} from './site-frame.js'
 import {landmarks} from './places.js'
 
 // Miniature silhouettes keep the map list legible without on-map labels.
@@ -17,7 +18,7 @@ const closeViews={
 }
 export function detailOf(place){
  const extra=closeViews[place.key]
- if(extra)return {...place,...extra,parent:place.key}
+ if(extra)return {...place,...extra,xyz:atHome(extra.xyz),parent:place.key}
 }
 export function nextSite(hit,current){
  if(!hit)return

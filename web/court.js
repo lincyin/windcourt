@@ -1,3 +1,4 @@
+import {unitZ} from './site-frame.js'
 import * as T from 'three'
 import {batch,frame,point,skinVertex,skinFunctions} from './massing.js'
 
@@ -5,16 +6,17 @@ import {batch,frame,point,skinVertex,skinFunctions} from './massing.js'
 // All lengths are in metres. Only one opaque draw is needed near the court.
 const {cos,sin,atan2,hypot,PI,min,max}=Math
 const arc=PI*2
-const center=[27.29,-13.109]
+const center=[27.29,-13.109-unitZ]
 const beds=[[19,3.8,6.3,2.64,-.64],[26.1,11,8.2,2.86,-.16],
  [32.7,-36,8.8,3.38,-.93],[47,3.68,6.51,2.93,-1.34],[20.68,41.01,6.45,3.,.86],
- [30.2,67.5,6.61,2.57,-.55],[46.01,-60.1,9.2,3.22,-.97]]
-const veranda=[39.2,-15.9,1.36]
+ [30.2,67.5,6.61,2.57,-.55],[46.01,-60.1,9.2,3.22,-.97]].map(([x,z,...shape])=>[x,z-unitZ,...shape])
+const veranda=[39.2,-15.9-unitZ,1.36]
 // Reserve the hard landscaping before street trees are sown.
 export function paved(x,z){
   const dx=x-center[0],dz=z-center[1],r=hypot(dx,dz)
   if(r<11.77||r<13.1&&dz<2)return true
-  return Math.abs((x-39.2)*cos(1.36)+(z+15.9)*sin(1.36))<6.9&&Math.abs((z+15.9)*cos(1.36)-(x-39.2)*sin(1.36))<2.7
+  const [a,b,t]=veranda
+  return Math.abs((x-a)*cos(t)+(z-b)*sin(t))<6.9&&Math.abs((z-b)*cos(t)-(x-a)*sin(t))<2.7
 }
 export function turf(c){
   for(const [x,z,w,h,angle] of beds){
@@ -72,7 +74,7 @@ const hedgeLines=[
  [56.03,28.86,59.69,8.8,1.21],[61.02,1.21,63.41,-13.41,.87],
  [64.75,-19.47,67.13,-31.14,1.19],[-7.82,11.86,-7.82,38.51,1.7],
  [-9.71,45.81,-9.71,51.03,1.4],[-10.58,-11.58,-4.05,-11.64,1.08],[5.03,-12.18,12.4,-12.48,1.15]
-]
+].map(([x,z,X,Z,w])=>[x,z-unitZ,X,Z-unitZ,w])
 export function court(u,air,g){
   const b=batch(),mat=new T.ShaderMaterial({side:T.DoubleSide,uniforms:u,vertexShader:skinVertex,
     fragmentShader:air+skinFunctions+`

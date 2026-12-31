@@ -1,5 +1,6 @@
+import {localDistrict} from './site-frame.js'
 import * as T from 'three'
-import data from './district.json'
+import mapSurvey from './district.json'
 import {terrain,shoreline,shore,sky} from './shore.js'
 import {field} from './weather.js'
 import {sunlight,daylight} from './sunmap.js'
@@ -7,21 +8,23 @@ import {skyline} from './skyline.js'
 import {atlas,cityUniforms} from './atlas.js'
 import {solar} from './glazing.js'
 import {avenueShader} from './avenues.js'
-import {residences} from './residences.js'
+import {residences,sectionY} from './residences.js'
 import {cutaway} from './section.js'
 import {plantings} from './planting.js'
 import {court,pavers,turf} from './court.js'
 
 // All coordinates are local metres. Finished floor is the viewer's y=0, four
 // storeys above the garden. The outside pass never changes indoor hit testing.
+const data=localDistrict(mapSurvey)
 const home=data.home
+const inRow=(x,z)=>x>home[0]&&x<home[2]&&z>home[1]&&z<home[5]
 const {hypot,max,min,abs}=Math
 function extent(a){
  let x=Infinity,z=x,X=-x,Z=X
  for(let i=0;i<a.length;i+=2){x=min(x,a[i]);z=min(z,a[i+1]);X=max(X,a[i]);Z=max(Z,a[i+1])}
  return [x,z,X,Z]
 }
-function sheet(compact,span,close){
+function sheet(compact,span,close,grade){
  const canvas=document.createElement('canvas')
  const side=compact?1024:2048
  canvas.width=canvas.height=side
@@ -34,7 +37,7 @@ function sheet(compact,span,close){
    for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1])
  }
  const blocks=data.blocks.map(([h,k,p],i)=>[h,k,p,data.bases[i]||0])
- blocks.push([15.18,1,home,0])
+ blocks.push([sectionY-grade,1,home,0])
  for(const [base,h,,p] of [...data.landmark,...data.shops])blocks.push([h,2,p,base])
  const visible=blocks.filter(b=>inside(b[2])||inside(b[2].map((x,i)=>x+b[0]*(i%2?.30:-.48))))
  for(const [kind,p] of data.land)if(inside(p)){
@@ -109,7 +112,7 @@ const air=`
 `
 function pavement(u,compact,grade){
  const mat=new T.ShaderMaterial({
-   uniforms:{...u,weather:{value:field},shoreMap:{value:shoreline(data.bay,compact)},broad:{value:sheet(compact,2400,false)},fine:{value:sheet(compact,238,true)}},
+   uniforms:{...u,weather:{value:field},shoreMap:{value:shoreline(data.bay,compact)},broad:{value:sheet(compact,2400,false,grade)},fine:{value:sheet(compact,238,true,grade)}},
    vertexShader:`varying vec3 P,terrainNormal;
     varying float altitude;
     void main(){
@@ -161,7 +164,7 @@ function lamps(u,grade){
      for(;dist<len;dist+=gap){
        const a=x+dx*dist/len+dz*width*.47/len,c=z+dz*dist/len-dx*width*.47/len
        if(hypot(a,c)>900)continue
-       if(abs(a)<7&&c>-7&&c<41)continue
+       if(inRow(a,c))continue
        glow(a,grade+.12,c,width<4?4.8:7.7,.265)
        glow(a,grade+(width<4?2.1:5.8),c,width<4?.29:.69,6.8)
      }
@@ -188,10 +191,10 @@ function lamps(u,grade){
 
 export function neighbourhood(scene,outside,compact,site,circuits,gl,redraw){
  const {grade}=site
- const u={...cityUniforms(),dusk:{value:0},cut:{value:0},reveal:{value:0},lightMap:{value:null}}
+ const u={...cityUniforms(),dusk:{value:0},cut:{value:0},lightMap:{value:null}}
  const city=new T.Group(),windows=new T.Group(),lights=lamps(u,grade)
  const terrain=pavement(u,compact,grade),towers=blocks(u,grade)
- const trees=plantings({...data,home,site},u.dusk,u.cut,air,compact,u.lightMap)
+ const trees=plantings({...mapSurvey,site},u.dusk,u.cut,air,compact,u.lightMap)
  const details=street(u,grade)
  let floor=site.section?cutaway(site.section,air,u,circuits):null
  const wing=towers.getObjectByName('Home wing'),courtBeds=court(u,air+daylight,grade)
@@ -233,7 +236,6 @@ export function neighbourhood(scene,outside,compact,site,circuits,gl,redraw){
    courtBeds.visible=range<244*244
    const zoom=max(distance/fit,(offset-6.8)*.245)
    u.cut.value=walk?0:1-T.MathUtils.smoothstep(zoom,1.04,1.82)
-   u.reveal.value=walk?0:T.MathUtils.smoothstep(zoom,1.07,1.95)
    const lift=T.MathUtils.smoothstep(zoom,1.46,2.88)
    if(floor)floor.visible=!walk&&!flat&&lift>=.73
    return lift
@@ -300,7 +302,7 @@ function street(u,grade){
      if(len<.01)continue
      for(;dist<len;dist+=gap){
        const a=x+dx*dist/len+dz*w*.47/len,c=z+dz*dist/len-dx*w*.47/len
-       if(hypot(a,c)>165||abs(a)<7&&c>-7&&c<41)continue
+       if(hypot(a,c)>165||inRow(a,c))continue
        const twin=w<4&&hypot(a,c)<122
        const ring=(r,t,o=0)=>[[a-r+o,grade+t,c],[a+o,grade+t,c-r],[a+r+o,grade+t,c],[a+o,grade+t,c+r]]
        function join(base,top,color,l){

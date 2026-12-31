@@ -1,3 +1,4 @@
+import {unitZ,linkEnd,rowEnd} from './site-frame.js'
 import * as T from 'three'
 import {batch,edges,point,light,within,skinVertex,skinFunctions} from './massing.js'
 
@@ -8,16 +9,8 @@ const {max,min,round,hypot}=Math
 function material(u,air){
   return new T.ShaderMaterial({
     side:T.DoubleSide,uniforms:u,
-    vertexShader:'uniform float reveal;\n'+skinVertex.replace('P=position;',`
-      P=position;
-      if(block.w>1.5){
-        // Lower the neighbouring bay by one storey for close inspection.
-        // The side elevation, footprint and window spacing stay intact.
-        P.y-=3.11*(1.-reveal);
-      }
-    `),
+    vertexShader:skinVertex,
     fragmentShader:air+skinFunctions+`
-    uniform float reveal;
     void main(){
       float k=detail.x,s=detail.y,seed=detail.z,part=detail.w;
       if(part<.5&&cut>0.&&dot(P.xz,cameraPosition.xz)>0.&&P.y>mix(57.,-3.9,cut))discard;
@@ -76,14 +69,7 @@ function material(u,air){
         if(k==9.)paint=vec3(.087,.101,.101);
         if(k==10.)paint=vec3(.246,.377,.35);
         if(k==11.)paint=vec3(.635,.608,.551);
-        if(k==13.){
-          // The cut plane is deliberately quiet. Narrow joints align with
-          // facade bays without suggesting a made-up neighbouring interior.
-          vec2 joints=abs(fract((grid-vec2(.75,8.6))/vec2(5.75,5.25)+.5)-.5);
-          vec2 width=fwidth(grid)/vec2(5.75,5.25);
-          float score=max(band(joints.x,.005,width.x),band(joints.y,.005,width.y));
-          paint=vec3(.372,.355,.319)*(1.-.18*score*(1.-smoothstep(.08,.35,max(width.x,width.y))));
-        }
+        if(k==13.)paint=vec3(.325,.318,.303);
         c=paint*s*mix(vec3(.916*ao),vec3(.036,.056,.103),dusk);
       }
       float pool=exp(-abs(P.y+10.4)*.84);
@@ -129,11 +115,11 @@ function oriel(b,e,x,X,y,Y,floors,host){
   }
   b.deck(e,x-.085,X+.085,0,d+.07,Y,5,1.)
 }
-function stair(b,e,x,X,y,Y,floors){
+function stair(b,e,x,X,y,Y,floors,host){
   b.box(e,x,X,0,.714,y,Y,4,.92,false)
   const w=X-x
   b.wall(e,x+w*.24,X-w*.24,.721,y,Y,3,1.03,1,floors)
-  b.box(e,x-.18,X+.18,.02,.971,Y-.09,Y+.020,5,.95,false,true)
+  b.box(e,x-.18,X+.18,.02,.971,Y-.09,host?Y:Y+.020,5,.95,false,true)
 }
 function entrance(b,e,x,y){
   const a=x-1.51,c=x+1.51
@@ -175,7 +161,7 @@ function capRow(b,ring,p,Y){
 
 // Return the front door to a recessed shared landing, with a stair
 // lit by tall, translucent panes. The top is cut at the apartment.
-function landing(b,e,y,Y,count){
+function landing(b,e,y,Y,count,open){
   const s=light(e.nx,e.nz),d=1.902
   const H=(Y-y)/count
   b.box(e,.09,4.84,.01,d,y,-1.654,4,.95,false)
@@ -195,6 +181,10 @@ function landing(b,e,y,Y,count){
     b.wall(e,8.855,9.615,.079,v+.472,v+2.345,3,s*.97)
   }
   entrance(b,{...e,x:e.x+d*e.nx,z:e.z+d*e.nz},3.475,y)
+  if(!open){
+    b.box(e,.046,4.865,-.02,d+.09,Y-.17,Y,13,.89)
+    return
+  }
   b.box(e,2.13,4.849,-.03,d+.044,Y-.15,-.006,11)
   const tread=(2.13-.187)/9,rise=(Y-y)/18
   for(let j=0;j<9;j++){
@@ -217,30 +207,27 @@ function landing(b,e,y,Y,count){
   b.box(e,4.703,4.885,.038,d-.113,.373,.435,6,.88)
 }
 
+// The two matching footprints share facade details. Only the selected
+// apartment continues up to the entrance landing above the cut.
+const occupied=1,adjacent=2,endBay=3
 function row(b,p,y,Y,levels,id,part=0){
-  const ring=edges(p),host=part>0
+  const ring=edges(p),host=part>0,surveyed=part===occupied||part===endBay
   b.identify(id,part)
   if(!host)capRow(b,ring,p,Y)
-  else b.cap(p,Y,part===1?6:13,part===1?.9:.89)
+  else b.cap(p,Y,part===occupied?6:13,part===occupied?.9:.89)
   for(const [i,e] of ring.entries()){
     const l=e.len,s=light(e.nx,e.nz)
     b.identify(id+i*3,part)
     const w=max(1,round(l/3.28))
     // Return walls and solid infills remain opaque beside the openings.
-    const solid=l<1.56||part===1&&[0,1,2,10].includes(i)
-    const feature=part===1&&[3,4,5,8,16,19,21,23].includes(i)
+    const solid=l<1.56||surveyed&&[0,1,2,10].includes(i)
+    const feature=surveyed&&[3,4,5,8,16,19,21,23].includes(i)
     b.wall(e,0,l,0,y,Y,solid?4:feature?2:0,s,w,levels)
-    if(part===2&&l>.56){
-      b.deck(e,0,l,-.22,.08,Y+.012,5,.915)
-      if(l>16){
-        for(let j=1;j<3;j++)b.deck(e,j*l/3-.078,j*l/3+.078,-6.43,-.24,Y+.015,11,.91)
-      }
-    }
     if(l<.68)continue
     b.box(e,-.033,l+.033,-.014,.175,Y-.27,Y-.018,5,.96,false,true)
     b.wall(e,0,l,.024,y,y+.68,6,s*.76)
-    if(part===1){
-      if(i===2)landing(b,e,y,Y,levels)
+    if(surveyed){
+      if(i===2)landing(b,e,y,Y,levels,part===occupied)
       if(i===3)balcony(b,e,.065,l-.046,y,Y,levels,true)
       if(i===8||i===16)oriel(b,e,.056,l-.057,y,Y,levels,true)
       if(i===23)oriel(b,e,.22,l-.223,y,Y,levels,true)
@@ -249,13 +236,13 @@ function row(b,p,y,Y,levels,id,part=0){
       continue
     }
     if(l<2.37)continue
-    if(part===2&&Math.abs(e.nz)>.82&&e.z<6.7)continue
+    if(part===adjacent&&Math.abs(e.nz)>.82&&Math.abs(e.z)<9)continue
     const wide=l>14
     const count=wide?max(1,round(l/11.52)):1
     for(let n=0;n<count;n++){
       const unit=l/count,x=n*unit,m=(n+.5)*unit
       if(wide&&e.nx<-.57&&n%2===0){
-        stair(b,e,m-1.62,m+1.62,y,Y,levels)
+        stair(b,e,m-1.62,m+1.62,y,Y,levels,host)
         if(n===0||n===2)entrance(b,e,m,y)
       }else if(wide){
         const width=min(unit*.424,4.46)
@@ -272,6 +259,8 @@ function row(b,p,y,Y,levels,id,part=0){
   }
 }
 
+export const sectionY=-.105
+
 export function residences(data,u,air,grade){
   const facade=material(u,air),near=batch(),base=batch(),wing=batch()
   let id=51
@@ -279,10 +268,15 @@ export function residences(data,u,air,grade){
     row(near,outline,grade,grade+h,round(h/3.04),id)
     id+=61
   }
-  // The end unit stays open at every zoom. Four storeys support the
-  // surveyed plan, and the adjoining wing stops at the same cut plane.
-  row(base,footprint,grade,-.105,4,576,1)
-  const p=[-1.54,6.304,5.35,6.304,5.35,8.68,6.46,8.68,6.46,40.21,3.88,40.21,3.88,40.88,-3.7,40.88,-3.7,40.26,-6.39,40.26,-6.39,8.29,-1.54,8.29]
-  row(wing,p,grade,2.78,5,658,2)
+  // A single fixed section through the whole row. Both ends stop at
+  // the fourth ceiling, even while the miniature replaces the interior.
+  row(base,footprint,grade,sectionY,4,576,occupied)
+  row(wing,footprint.map((v,i)=>i%2?v-unitZ:v),grade,sectionY,4,589,endBay)
+  // Recessed link beside the apartment stair. Leave the stairwell open.
+  row(wing,[1.56,6.3-unitZ,5.35,6.3-unitZ,5.35,-5.04,1.56,-5.04],grade,sectionY,4,627,adjacent)
+  const end=rowEnd-unitZ
+  const p=[-1.54,6.3,5.35,6.3,5.35,linkEnd,6.46,linkEnd,6.46,end,3.88,end,
+    3.88,end+.67,-3.7,end+.67,-3.7,end+.05,-6.39,end+.05,-6.39,8.29,-1.54,8.29]
+  row(wing,p,grade,sectionY,4,658,adjacent)
   return [near.mesh(facade,'Garden residences'),base.mesh(facade,'Home base'),wing.mesh(facade,'Home wing')]
 }

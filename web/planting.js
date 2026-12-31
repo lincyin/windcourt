@@ -1,10 +1,11 @@
 import * as T from 'three'
 import {nursery} from './arbor.js'
+import {unitZ} from './site-frame.js'
 import {paved} from './court.js'
 import {daylight} from './sunmap.js'
 
-// All planting is generated once in site coordinates, in metres. Only
-// the aerial pass needs full-height trunks or leafy branches in the garden.
+// Keep the seeded distribution in survey space. Offset only the emitted
+// meshes so that changing the selected bay never reseeds the estate.
 const turn=2*Math.PI
 const greens=[[.099,.195,.080],[.132,.228,.093],[.169,.252,.095],
               [.092,.202,.120],[.188,.262,.12],[.109,.179,.094]]
@@ -105,7 +106,7 @@ export function plantings(data,dusk,cut,air,compact,lightMap){
   }
   queue.sort((a,b)=>a.order-b.order)
   function open(x,z,r){
-    if(x*x+z*z<(12.15+r)**2||paved(x,z))return false
+    if(x*x+z*z<(12.15+r)**2||paved(x,z-unitZ))return false
     const id=key(cell(x),cell(z))
     for(const q of planted.get(id)||[]){
       if((x-q.x)**2+(z-q.z)**2<(.82*(r+q.r))**2)return false
@@ -122,7 +123,7 @@ export function plantings(data,dusk,cut,air,compact,lightMap){
   const xyz=[],rgb=[],axis=[],faces=[],shade=[],corner=[],quads=[]
   function add(x,h,z,color,f,dx=0,dy=0,dz=0){
     axis.push(Math.round(127*dx),Math.round(127*dy),Math.round(127*dz))
-    xyz.push(x,base+h,z)
+    xyz.push(x,base+h,z-unitZ)
     rgb.push(Math.round(255*color[0]*f),Math.round(255*color[1]*f),Math.round(255*color[2]*f))
     return xyz.length/3-1
   }
@@ -160,23 +161,24 @@ export function plantings(data,dusk,cut,air,compact,lightMap){
   function shadow(x,z,r){
     const k=shade.length/3
     for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-      shade.push(x+u*r,base+.062,z+v*r)
+      shade.push(x+u*r,base+.062,z+v*r-unitZ)
       corner.push(u,v)
     }
     quads.push(k,k+2,k+1,k,k+3,k+2)
   }
   const local=nursery(air+daylight,dusk,cut,compact,base,lightMap),points=[]
   let spec=0,localWeight=0
-  function specimen(x,z,r,h,type,mask=false){
-    points.push([x,z,r,h,type,spec]);local.plant(x,z,r,h,type,spec++,mask)
+  function specimen(x,z,r,h,type){
+    const mask=Math.hypot(x,z-unitZ)<16.5
+    points.push([x,z,r,h,type,spec]);local.plant(x,z-unitZ,r,h,type,spec++,mask)
     shadow(x,z,1.27*r+.45)
     shadow(x-h*.306,z+h*.19,r*1.59)
   }
-  // Indoor foliage is framed by each window. In the orbit the same trees
-  // grow from the street floor. Skip the return of the adjoining wing.
+  // The original end planting still shades the lower facade. Keep clear
+  // of the entrance path as well as the footprint of the entire row.
   for(const [x,z,top,r] of data.site.trees){
-    if(z>6.31&&Math.abs(x)<7||top<0||Math.abs(z+9.1)<.84&&Math.abs(x)<4)continue
-    specimen(x,z,r*.973,top-base,0,true)
+    if(top<0||intersects(x,z,data.home,.15)||Math.abs(z+9.1)<.84&&Math.abs(x)<4)continue
+    specimen(x,z,r*.973,top-base,0)
     index(planted,x,z,x,z,r+5,{x,z,r})
   }
   for(const item of queue){
@@ -214,6 +216,14 @@ export function plantings(data,dusk,cut,air,compact,lightMap){
     if(!open(x,z,r))continue
     specimen(x,z,r,shrub?1.68:range(7.12,13.9),shrub?2:palm?1:0)
     n++
+  }
+  // Continue the tree line past the new opening, retaining the tall
+  // northern canopy and the lower view towards the courtyard.
+  for(const [x,z,top,r] of data.site.trees){
+    if(top<0||Math.abs(x)<8||z< -6.4||z>6.4)continue
+    const Z=z+unitZ
+    if(Z<8||points.some(([a,b,R,h])=>h>8&&Math.hypot(x-a,Z-b)<.67*(r+R)))continue
+    specimen(x,Z,r*.973,top-base,0)
   }
   grove.add(...local.finish())
 

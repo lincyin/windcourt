@@ -1,3 +1,4 @@
+import {unitZ,atHome,localGround} from './site-frame.js'
 import {readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {gzipSync} from 'node:zlib'
@@ -50,7 +51,7 @@ function scenery(list,grade,fine){
 // interior. Store one interleaved buffer per visible cell. The browser
 // never has to rebuild a facade or triangulate the city from footprints.
 export function compileTile(records,ground=null,probe=null){
- const header={parts:[],ground,probe},chunks=[]
+ const header={parts:[],ground:ground&&localGround(ground),probe},chunks=[]
  for(const [id,m] of records){
    const g=m.geometry
    const p=g.attributes.position.array,u=g.attributes.uv.array,a=g.attributes.block.array
@@ -58,14 +59,14 @@ export function compileTile(records,ground=null,probe=null){
    if(!n||!iv.length||!p.every(Number.isFinite)||!u.every(Number.isFinite)||!a.every(Number.isFinite)||!iv.every(v=>v<n))throw Error('Invalid geometry: '+id)
    const data=new Float32Array(9*n)
    for(let i=0,j=0;i<n;i++){
-     data[j++]=p[3*i];data[j++]=p[3*i+1];data[j++]=p[3*i+2]
+     data[j++]=p[3*i];data[j++]=p[3*i+1];data[j++]=p[3*i+2]-unitZ
      data[j++]=u[2*i];data[j++]=u[2*i+1]
      data[j++]=a[4*i];data[j++]=a[4*i+1];data[j++]=a[4*i+2];data[j++]=a[4*i+3]
    }
    const vertices=MeshoptEncoder.encodeVertexBuffer(new Uint8Array(data.buffer),n,36)
    const index=MeshoptEncoder.encodeIndexBuffer(new Uint8Array(iv.buffer),iv.length,iv.BYTES_PER_ELEMENT)
    const {min,max}=g.boundingBox
-   header.parts.push([id,n,iv.length,vertices.length,index.length,iv.BYTES_PER_ELEMENT,...min.toArray(),...max.toArray()])
+   header.parts.push([id,n,iv.length,vertices.length,index.length,iv.BYTES_PER_ELEMENT,...atHome(min.toArray()).map(Math.fround),...atHome(max.toArray()).map(Math.fround)])
    chunks.push(vertices,index)
  }
  const meta=Buffer.from(JSON.stringify(header))
@@ -75,7 +76,8 @@ export function compileTile(records,ground=null,probe=null){
 // Radial roof profiles of the actual neighbouring footprints, arranged
 // in four depth bands. Height, distance and variation cost 8 KiB per
 // close model before gzip. No cube cameras, copies or reflected draws.
-function skylineProbe({xyz:[x,,z]},context){
+function skylineProbe({xyz:[x,,localZ]},context){
+ const z=localZ+unitZ
  const width=512,levels=4,pixels=Buffer.alloc(width*levels*4)
  const directions=Array.from({length:width},(_,k)=>{
    const r=((k+.5)/width-.5)*Math.PI*2

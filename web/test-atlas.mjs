@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {gunzipSync} from 'node:zlib'
 import {Box3,PerspectiveCamera,Vector3} from 'three'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
+import {unitZ} from './site-frame.js'
 import {atlas} from './atlas-build.mjs'
 import {unpackTile} from './atlas-codec.js'
 import {landmarks,regions,placeCamera} from './places.js'
@@ -65,6 +66,11 @@ for(const site of landmarks){
   assert(Math.abs(box.max.y-grade-heights[key])<2,key)
   assert(box.containsPoint(new Vector3(xyz[0],key==='talent'?grade+4:xyz[1],xyz[2])),key)
   if(key==='tencent'){
+    // The plaza boundary, its two camera targets and the map must move
+    // together when the local origin changes.
+    assert(Math.abs(box.max.z+315+unitZ)<.001)
+    assert(Math.abs(xyz[2]+404+unitZ)<.001)
+    assert(Math.abs(destination('#tencent-sign').xyz[2]+412.7+unitZ)<.001)
     const counts=new Map()
     for(let i=0;i<block.count;i++){
       const code=block.getX(i)
